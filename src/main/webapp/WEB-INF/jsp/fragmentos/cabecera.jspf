@@ -1,0 +1,20 @@
+<%@ page pageEncoding="UTF-8" %>
+<header class="border-b border-emerald-900 bg-emerald-950 text-white">
+    <nav aria-label="Navegación principal" class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
+        <a href="<c:url value='/'/>" class="text-lg font-semibold">Ligas de fútbol</a>
+        <c:choose>
+            <c:when test="${empty pageContext.request.userPrincipal}">
+                <a href="<c:url value='/login'/>" class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-emerald-950 hover:bg-emerald-100">Iniciar sesión</a>
+            </c:when>
+            <c:otherwise>
+                <div class="flex items-center gap-3 text-sm">
+                    <a href="<c:url value='/mi-area'/>" class="font-semibold hover:underline">Mi área</a>
+                    <form action="<c:url value='/logout'/>" method="post">
+                        <input type="hidden" name="<c:out value='${_csrf.parameterName}'/>" value="<c:out value='${_csrf.token}'/>">
+                        <button type="submit" class="cursor-pointer rounded-md border border-emerald-300 px-3 py-2 hover:bg-emerald-900">Cerrar sesión</button>
+                    </form>
+                </div>
+            </c:otherwise>
+        </c:choose>
+    </nav>
+</header>

@@ -1,26 +1,68 @@
 # Ligas de fútbol
 
-Aplicación Spring Boot con Spring MVC, JSP, JSTL y Tailwind CSS. La portada muestra
-los torneos registrados. Flyway inicializa el esquema relacional.
+Aplicación web para organizar torneos de fútbol y seguir la competición. Está
+pensada para que jugadores y aficionados puedan consultar el calendario, los
+resultados, las clasificaciones, los goleadores de cada fase y los comunicados
+del torneo desde la parte pública de la web.
+
+Cada torneo puede tener varias temporadas. La competición arranca por grupos
+y pasa a divisiones, con ascensos, descensos y posibles altas de la lista de
+espera entre fases. El historial de partidos y estadísticas se conserva cuando
+un jugador cambia de equipo.
+
+## Quién usa la aplicación
+
+| Perfil | Qué podrá hacer |
+| --- | --- |
+| Público | Consultar la competición sin iniciar sesión. |
+| Organización | Preparar fases, programar partidos, asignar árbitros, validar actas y gestionar sanciones. |
+| Árbitros | Acceder al área de arbitraje y registrar actas de los partidos asignados. |
+| Responsables de equipo | Gestionar la plantilla de su equipo durante el plazo de fichas. |
+
+## Estado del proyecto
+
+El proyecto está **en desarrollo**. Ya están disponibles la portada con la
+lista de torneos y el inicio de sesión opcional con acceso privado según el
+torneo o equipo asignado. El modelo de datos está definido y el servicio de
+programación de partidos comprueba la disponibilidad de los campos.
+
+Las pantallas de calendario, clasificación, plantillas, actas y sanciones
+forman parte del alcance previsto.
+
+## Tecnologías
+
+- **Java 21, Spring Boot 3.5 y Spring MVC** para el servidor y las rutas web.
+- **JSP y Jakarta JSTL** para renderizar las páginas en el servidor.
+- **Tailwind CSS 4** para los estilos, compilados con el CLI independiente e incluidos en el WAR.
+- **Spring Security** para la autenticación por correo, las contraseñas BCrypt y el control de acceso.
+- **Spring Data JPA e Hibernate** para la persistencia.
+- **H2, MySQL 8.4 y Flyway** para la base local, el perfil MySQL y las migraciones.
+- **Maven, Tomcat, Lombok y JUnit 5** para compilar, ejecutar y probar la aplicación.
 
 ## Arranque local
 
-Instala JDK 21, Maven 3.9+ y Node.js 20+ con npm. Desde la raíz del proyecto:
+Instala JDK 21 y Maven 3.9+ y ejecuta estos comandos desde la raíz del proyecto.
 
 ```sh
 mvn clean verify
 java -jar target/ligas-futbol.war
 ```
 
-Abre [la portada local](http://localhost:8080/). Maven instala las dependencias
-fijadas en el archivo de bloqueo de npm y compila Tailwind a partir de los JSP.
-El WAR ejecutable incluye Tomcat para servir las vistas JSP. La biblioteca de
-etiquetas se declara con `<%@ taglib prefix="c" uri="jakarta.tags.core" %>`.
+Abre [la portada local](http://localhost:8080/). Maven ejecuta el CLI
+independiente de Tailwind para compilar los estilos a partir de los JSP y
+empaqueta `/css/app.css` en el WAR. En macOS y Linux, el primer build descarga
+la versión fijada con `curl`, verifica su SHA-256 y la guarda en `.tools/`.
 
-El perfil local usa H2 y conserva los datos en `data/`. Flyway aplica las
-migraciones y Hibernate valida el esquema al arrancar.
+En Windows o si ya tienes el CLI oficial instalado, puedes indicar su ruta
+con `mvn "-Dtailwind.executable=/ruta/a/tailwindcss" clean verify`.
 
-## MySQL 8.4
+El perfil local usa H2 y conserva los datos en `data/ligas-futbol-nueva.mv.db`.
+Flyway aplica las migraciones y Hibernate valida el esquema al arrancar.
+
+## Desarrollo
+
+<details>
+<summary>Configurar MySQL</summary>
 
 Crea la base de datos desde tu cliente MySQL:
 
@@ -40,20 +82,40 @@ La cuenta de migración necesita permisos para crear las tablas, restricciones y
 El perfil configura la sesión MySQL en UTC. La zona horaria del torneo se
 conserva para calcular los plazos y presentar el calendario.
 
-## Esquema relacional
+</details>
+
+<details>
+<summary>Crear una cuenta local y asignarle un rol</summary>
+
+Flyway crea `usuario`, `usuario_rol_torneo` y `representante_equipo`.
+Para dar de alta una cuenta, guarda en `usuario.clave_hash` un hash BCrypt
+y vincula la cuenta con un torneo o un equipo existente. Si tienes
+`htpasswd`, puedes generar el hash con `htpasswd -nBC 10 organizador`.
+El comando pide la contraseña de forma interactiva. Copia únicamente el
+hash que aparece después de los dos puntos.
+
+```sql
+insert into usuario (nombre, correo, clave_hash)
+values ('Organización', 'organizacion@example.test', '<hash bcrypt>');
+
+-- Usa el identificador del torneo correspondiente y ORGANIZADOR o ARBITRO.
+insert into usuario_rol_torneo (torneo_id, usuario_id, rol)
+select 1, id, 'ORGANIZADOR' from usuario where correo = 'organizacion@example.test';
+
+-- Para una cuenta responsable, usa el identificador del equipo correspondiente.
+insert into representante_equipo (equipo_id, usuario_id)
+select 10, id from usuario where correo = 'responsable@example.test';
+```
+
+</details>
+
+<details>
+<summary>Modelo de datos y reglas de competición</summary>
 
 Los scripts V1–V5 son la instalación inicial para un **esquema vacío**.
 MySQL los lee desde `src/main/resources/db/mysql` y H2 desde
 `src/main/resources/db/h2`. Ambos cargan el catálogo de desempates.
 Los datos de prueba se cargan aparte y solo al ejecutar las pruebas.
-
-Si la base local de H2 ya tiene aplicada una versión anterior de estos scripts,
-puedes arrancar con un archivo nuevo y conservar el anterior:
-
-```sh
-java -jar target/ligas-futbol.war \
-  '--spring.datasource.url=jdbc:h2:file:./data/ligas-futbol-nueva;OPTIMIZE_REUSE_RESULTS=FALSE'
-```
 
 `PartidoService.programar` bloquea la fila del campo, comprueba la
 disponibilidad y guarda el horario en una sola transacción, tanto en H2 como
@@ -128,7 +190,9 @@ en la aplicación. El esquema conserva los datos para realizarlas y aplica
 restricciones de integridad como una sola temporada sin terminar por torneo,
 un dorsal y un equipo por ficha en su ámbito.
 
-## Ramas de release
+</details>
+
+### Ramas de release
 
 Las ramas de release se crean desde `develop` con el formato
 `release/vAA.MM.N`. `AA` son los dos últimos dígitos del año, `MM` es el mes

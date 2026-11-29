@@ -3,7 +3,10 @@ values (1, 'Torneo de prueba', 'Europe/Madrid', 'POR_GRUPOS', 55, 20);
 
 insert into usuario (id, nombre, correo, clave_hash) values
     (1, 'Organización', 'organizacion@example.test', 'hash-de-prueba'),
-    (2, 'Árbitro', 'arbitro@example.test', 'hash-de-prueba');
+    (2, 'Árbitro', 'arbitro@example.test', 'hash-de-prueba'),
+    (3, 'Responsable', 'responsable@example.test', 'hash-de-prueba'),
+    (4, 'Cuenta inactiva', 'inactivo@example.test', 'hash-de-prueba');
+update usuario set activo = false where id = 4;
 insert into usuario_rol_torneo values (1, 1, 'ORGANIZADOR'), (1, 2, 'ARBITRO');
 
 insert into temporada (id, torneo_id, numero, nombre, estado, minutos_reserva, maximo_fichas) values
@@ -17,6 +20,7 @@ insert into unidad_fase (id, fase_id, temporada_id, division_id) values
     (201, 101, 11, 100), (202, 102, 11, 100);
 insert into equipo (id, torneo_id, nombre) values
     (10, 1, 'A'), (20, 1, 'B'), (30, 1, 'C'), (40, 1, 'D'), (50, 1, 'Lista de espera');
+insert into representante_equipo (equipo_id, usuario_id) values (10, 3);
 insert into inscripcion_temporada values (11, 10, 1), (11, 20, 1), (11, 30, 1), (11, 40, 1), (11, 50, 1);
 insert into plaza_fase (unidad_id, numero, fase_id, temporada_id, equipo_id, tipo) values
     (201, 1, 101, 11, 10, 'EQUIPO'), (201, 2, 101, 11, 20, 'EQUIPO'),

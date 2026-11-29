@@ -9,9 +9,7 @@
     <link rel="stylesheet" href="<c:url value='/css/app.css'/>">
 </head>
 <body class="min-h-screen bg-stone-100 text-stone-950 antialiased">
-    <header class="border-b border-emerald-900 bg-emerald-950 text-white">
-        <div class="mx-auto max-w-5xl px-6 py-5 text-lg font-semibold">Ligas de fútbol</div>
-    </header>
+    <%@ include file="fragmentos/cabecera.jspf" %>
     <main class="mx-auto max-w-5xl px-6 py-12">
         <h1 class="mb-6 text-4xl font-bold tracking-tight">Torneos</h1>
         <c:choose>

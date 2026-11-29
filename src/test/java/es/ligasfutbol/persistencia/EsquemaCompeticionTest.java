@@ -20,20 +20,32 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class EsquemaCompeticionTest {
 
@@ -43,6 +55,7 @@ class EsquemaCompeticionTest {
     private static final String CLAVE = System.getProperty("ligas.test.clave", "");
     private static final boolean H2 = URL.startsWith("jdbc:h2:");
     private static final int MYSQL_CHECK_VIOLADO = 3819;
+    private static final String CLAVE_DE_PRUEBA = "clave-ficticia-de-prueba";
 
     @Autowired
     private DataSource dataSource;
@@ -58,6 +71,12 @@ class EsquemaCompeticionTest {
 
     @Autowired
     private PlatformTransactionManager platformTransactionManager;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private MockMvc mockMvc;
 
     private Connection conexion;
 
@@ -75,6 +94,8 @@ class EsquemaCompeticionTest {
             ScriptUtils.executeSqlScript(conexion,
                     new ClassPathResource("es/ligasfutbol/persistencia/datos_esquema.sql"));
         }
+        jdbcClient.sql("update usuario set clave_hash = :clave")
+                .param("clave", passwordEncoder.encode(CLAVE_DE_PRUEBA)).update();
     }
 
     @BeforeEach
@@ -90,6 +111,69 @@ class EsquemaCompeticionTest {
                 actual.rollback();
             }
         }
+    }
+
+    @Test
+    void mantieneLaPortadaPublicaYProtegeElAreaPrivada() throws Exception {
+        mockMvc.perform(get("/")).andExpect(status().isOk()).andExpect(view().name("inicio"));
+        mockMvc.perform(get("/login")).andExpect(status().isOk()).andExpect(view().name("login"));
+        mockMvc.perform(get("/mi-area")).andExpect(redirectedUrl("http://localhost/login"));
+        mockMvc.perform(get("/privado/organizacion/1")).andExpect(redirectedUrl("http://localhost/login"));
+        mockMvc.perform(post("/login").param("correo", "organizacion@example.test").param("password", CLAVE_DE_PRUEBA))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void autenticaYAutorizaPorRolTorneoYEquipo() throws Exception {
+        var organizador = iniciarSesion(" ORGANIZACION@EXAMPLE.TEST ");
+        mockMvc.perform(get("/mi-area").session(organizador))
+                .andExpect(status().isOk()).andExpect(view().name("mi-area"));
+        mockMvc.perform(get("/privado/organizacion/1").session(organizador)).andExpect(status().isOk());
+        mockMvc.perform(get("/privado/organizacion/11").session(organizador)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/privado/arbitraje/1").session(organizador)).andExpect(status().isForbidden());
+
+        var arbitro = iniciarSesion("arbitro@example.test");
+        mockMvc.perform(get("/privado/arbitraje/1").session(arbitro)).andExpect(status().isOk());
+        mockMvc.perform(get("/privado/organizacion/1").session(arbitro)).andExpect(status().isForbidden());
+
+        var responsable = iniciarSesion("responsable@example.test");
+        mockMvc.perform(get("/privado/equipos/10").session(responsable)).andExpect(status().isOk());
+        mockMvc.perform(get("/privado/equipos/20").session(responsable)).andExpect(status().isForbidden());
+
+        // Un permiso retirado deja de conceder acceso aunque la sesión siga abierta.
+        jdbcClient.sql("delete from representante_equipo where equipo_id = 10").update();
+        try {
+            mockMvc.perform(get("/privado/equipos/10").session(responsable)).andExpect(status().isForbidden());
+        } finally {
+            jdbcClient.sql("insert into representante_equipo (equipo_id, usuario_id) values (10, 3)").update();
+        }
+    }
+
+    @Test
+    void rechazaCredencialesInvalidasYCierraLaSesionConCsrf() throws Exception {
+        enviarLogin("organizacion@example.test", "incorrecta").andExpect(redirectedUrl("/login?error"));
+        enviarLogin("inactivo@example.test", CLAVE_DE_PRUEBA).andExpect(redirectedUrl("/login?error"));
+
+        var sesion = iniciarSesion("responsable@example.test");
+        mockMvc.perform(post("/logout").session(sesion)).andExpect(status().isForbidden());
+        var peticion = mockMvc.perform(get("/mi-area").session(sesion)).andReturn().getRequest();
+        var token = (CsrfToken) peticion.getAttribute(CsrfToken.class.getName());
+        mockMvc.perform(post("/logout").session(sesion).param(token.getParameterName(), token.getToken()))
+                .andExpect(redirectedUrl("/"));
+        assertTrue(sesion.isInvalid());
+    }
+
+    private MockHttpSession iniciarSesion(String correo) throws Exception {
+        var peticion = enviarLogin(correo, CLAVE_DE_PRUEBA).andExpect(redirectedUrl("/mi-area")).andReturn().getRequest();
+        return (MockHttpSession) peticion.getSession(false);
+    }
+
+    private ResultActions enviarLogin(String correo, String clave) throws Exception {
+        var peticion = mockMvc.perform(get("/login")).andReturn().getRequest();
+        var token = (CsrfToken) peticion.getAttribute(CsrfToken.class.getName());
+        String valor = token.getToken();
+        return mockMvc.perform(post("/login").session((MockHttpSession) peticion.getSession(false))
+                .param(token.getParameterName(), valor).param("correo", correo).param("password", clave));
     }
 
     @Test
