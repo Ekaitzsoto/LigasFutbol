@@ -15,6 +15,10 @@ create table temporada (
     estado varchar(20) not null check (estado in ('EN_PREPARACION', 'ACTIVA', 'TERMINADA')),
     minutos_reserva integer not null check (minutos_reserva > 0),
     maximo_fichas integer not null check (maximo_fichas between 1 and 99),
+    torneo_sin_terminar bigint
+        generated always as (case when estado <> 'TERMINADA' then torneo_id end),
+    constraint uq_temporada_sin_terminar unique (torneo_sin_terminar),
+    constraint uq_temporada_torneo unique (id, torneo_id),
     unique (torneo_id, numero)
 );
 
@@ -23,5 +27,16 @@ create table fase (
     temporada_id bigint not null references temporada (id),
     numero integer not null check (numero > 0),
     estado varchar(20) not null check (estado in ('EN_PREPARACION', 'ABIERTA', 'CERRADA')),
+    abierta_en timestamp with time zone,
+    cierre_fichas_en timestamp with time zone,
+    cerrada_en timestamp with time zone,
+    temporada_abierta bigint
+        generated always as (case when estado = 'ABIERTA' then temporada_id end),
+    constraint uq_fase_abierta unique (temporada_abierta),
+    constraint ck_fase_fechas check (
+        (cierre_fichas_en is null or (abierta_en is not null and cierre_fichas_en > abierta_en))
+        and (cerrada_en is null or (abierta_en is not null and cerrada_en >= abierta_en))
+    ),
+    constraint uq_fase_temporada unique (id, temporada_id),
     unique (temporada_id, numero)
 );

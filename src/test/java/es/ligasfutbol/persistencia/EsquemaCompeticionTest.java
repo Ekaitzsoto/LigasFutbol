@@ -1,0 +1,341 @@
+package es.ligasfutbol.persistencia;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
+
+import es.ligasfutbol.entities.Torneo;
+import es.ligasfutbol.services.PartidoService;
+import es.ligasfutbol.services.TorneoService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@SpringBootTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class EsquemaCompeticionTest {
+
+    private static final String URL = System.getProperty("ligas.test.jdbc",
+            "jdbc:h2:mem:esquema_competicion;DB_CLOSE_DELAY=-1;OPTIMIZE_REUSE_RESULTS=FALSE");
+    private static final String USUARIO = System.getProperty("ligas.test.usuario", "sa");
+    private static final String CLAVE = System.getProperty("ligas.test.clave", "");
+    private static final boolean H2 = URL.startsWith("jdbc:h2:");
+    private static final int MYSQL_CHECK_VIOLADO = 3819;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private PartidoService partidoService;
+
+    @Autowired
+    private TorneoService torneoService;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
+    private PlatformTransactionManager platformTransactionManager;
+
+    private Connection conexion;
+
+    @DynamicPropertySource
+    static void configurarBaseDePrueba(DynamicPropertyRegistry propiedades) {
+        propiedades.add("spring.datasource.url", () -> URL);
+        propiedades.add("spring.datasource.username", () -> USUARIO);
+        propiedades.add("spring.datasource.password", () -> CLAVE);
+        propiedades.add("spring.flyway.locations", () -> H2 ? "classpath:db/h2" : "classpath:db/mysql");
+    }
+
+    @BeforeAll
+    void cargarDatosDePrueba() throws SQLException {
+        try (var conexion = dataSource.getConnection()) {
+            ScriptUtils.executeSqlScript(conexion,
+                    new ClassPathResource("es/ligasfutbol/persistencia/datos_esquema.sql"));
+        }
+    }
+
+    @BeforeEach
+    void abrirTransaccion() throws SQLException {
+        conexion = dataSource.getConnection();
+        conexion.setAutoCommit(false);
+    }
+
+    @AfterEach
+    void deshacerCambios() throws SQLException {
+        if (conexion != null) {
+            try (Connection actual = conexion) {
+                actual.rollback();
+            }
+        }
+    }
+
+    @Test
+    void listaLosTorneosEnOrdenDesdeElRepositorioJpa() {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            jdbcClient.sql("""
+                    insert into torneo (id, nombre, zona_horaria, formato, minutos_reserva, maximo_fichas)
+                    values (110, 'Zeta', 'Europe/Madrid', 'POR_GRUPOS', 55, 20),
+                           (111, 'Alfa', 'Europe/Madrid', 'POR_GRUPOS', 55, 20)
+                    """).update();
+            assertEquals(List.of("Alfa", "Torneo de prueba", "Zeta"),
+                    torneoService.listarTorneos().stream().map(Torneo::getNombre).toList());
+        });
+    }
+
+    @Test
+    void cargaElCatalogoYLimitaLasTemporadasYFasesSimultaneas() throws SQLException {
+        assertEquals(5, numero("select count(*) from criterio_desempate"));
+        rechaza("""
+                insert into temporada (torneo_id, numero, nombre, estado, minutos_reserva, maximo_fichas)
+                values (1, 3, 'Duplicada', 'EN_PREPARACION', 55, 20)
+                """);
+        rechaza("update fase set estado = 'ABIERTA' where id = 102");
+        ejecutar("update temporada set estado = 'TERMINADA' where id = 11");
+        ejecutar("""
+                insert into temporada (torneo_id, numero, nombre, estado, minutos_reserva, maximo_fichas)
+                values (1, 3, 'Nueva', 'EN_PREPARACION', 55, 20)
+                """);
+    }
+
+    @Test
+    void conservaLaFichaPorFaseYValidaCapitaniaDorsalesYArbitros() throws SQLException {
+        assertEquals(10, numero("select equipo_id from ficha_plantilla where fase_id = 101 and jugador_id = 1"));
+        assertEquals(40, numero("select equipo_id from ficha_plantilla where fase_id = 102 and jugador_id = 1"));
+        rechaza("insert into ficha_plantilla values (101, 1, 30, 2)");
+        rechaza("update ficha_plantilla set dorsal = 100 where fase_id = 101 and jugador_id = 1");
+        rechaza("update ficha_plantilla set dorsal = 1 where fase_id = 101 and jugador_id = 2");
+        rechaza("update plantilla_fase set capitan_id = 3 where fase_id = 101 and equipo_id = 10");
+        rechaza("update plantilla_fase set capitan_id = null where fase_id = 101 and equipo_id = 10");
+        rechaza("insert into asignacion_arbitral (partido_id, torneo_id, arbitro_id, asignado_por) values (401, 1, 1, 1)");
+        ejecutar("insert into asignacion_arbitral (partido_id, torneo_id, arbitro_id, asignado_por) values (401, 1, 2, 1)");
+    }
+
+    @Test
+    void validaLaReservaDelCampoYConservaLaJornadaAlReprogramar() throws SQLException {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            partidoService.programar(401, 1, hora("09:00"));
+            assertThrows(IllegalStateException.class, () -> partidoService.programar(402, 1, hora("09:50")));
+            assertThrows(IllegalArgumentException.class, () -> partidoService.programar(402, 2, hora("09:55")));
+            partidoService.programar(402, 1, hora("09:55"));
+            partidoService.programar(402, 1, hora("10:00"));
+
+            var reserva = jdbcClient.sql("select * from partido where id = 402")
+                    .query((fila, numero) -> {
+                        assertEquals(302, fila.getLong("jornada_id"));
+                        assertEquals(hora("10:00"), fila.getObject("inicio_previsto", OffsetDateTime.class).toInstant());
+                        return fila.getObject("fin_reserva", OffsetDateTime.class).toInstant();
+                    }).single();
+            assertEquals(hora("10:55"), reserva);
+
+            jdbcClient.sql("""
+                    insert into acta (partido_id, fase_id, local_id, visitante_id, tipo, goles_local, goles_visitante, registrada_por)
+                    values (402, 101, 30, 10, 'ORDINARIA', 1, 0, 1)
+                    """).update();
+            assertThrows(IllegalStateException.class, () -> partidoService.programar(402, 1, hora("11:00")));
+        });
+
+        rechaza("insert into descanso_jornada (jornada_id, fase_id, unidad_id, equipo_id, plaza_descanso) values (303, 101, 201, 10, 1)");
+        assertEquals(0, numero("select partidos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+    }
+
+    @Test
+    void guardaLaReservaAlInvocarElServicioDirectamente() throws SQLException {
+        try {
+            partidoService.programar(401, 1, hora("09:00"));
+            assertEquals(1, numero("select campo_id from partido where id = 401"));
+        } finally {
+            limpiarReservaDePrueba();
+        }
+    }
+
+    @Test
+    void rechazaUnaReservaConcurrenteAunqueLaOtraConexionHayaLeidoAntes() throws Exception {
+        var transaccion = new TransactionTemplate(platformTransactionManager);
+        try (var ejecutor = Executors.newSingleThreadExecutor()) {
+            var leida = new CompletableFuture<Void>();
+            var segundaReserva = transaccion.execute(primera -> {
+                partidoService.programar(401, 1, hora("09:00"));
+                var resultado = ejecutor.submit(() -> assertThrows(IllegalStateException.class,
+                        () -> transaccion.executeWithoutResult(segunda -> {
+                            assertEquals(0, jdbcClient.sql("select count(*) from partido where campo_id = 1")
+                                    .query(Integer.class).single());
+                            leida.complete(null);
+                            partidoService.programar(402, 1, hora("09:50"));
+                        })));
+                leida.orTimeout(5, TimeUnit.SECONDS).join();
+                return resultado;
+            });
+            assertTrue(segundaReserva.get(10, TimeUnit.SECONDS).getMessage().contains("La reserva se solapa"));
+        } finally {
+            limpiarReservaDePrueba();
+        }
+    }
+
+    @Test
+    void computaActasPendientesDobleAmarillaYExpulsionAdministrativa() throws SQLException {
+        ejecutar("""
+                insert into acta (partido_id, fase_id, local_id, visitante_id, tipo, goles_local, goles_visitante, registrada_por)
+                values (401, 101, 10, 20, 'ORDINARIA', 1, 0, 2)
+                """);
+        rechaza("insert into participacion_acta values (401, 4, 101, 30, 10, 20, 'Diego', 4)");
+        ejecutar("insert into participacion_acta values (401, 1, 101, 10, 10, 20, 'Ana', 1)");
+        ejecutar("insert into gol_acta (partido_id, jugador_id) values (401, 1)");
+        ejecutar("insert into tarjeta_acta (id, partido_id, jugador_id, fase_id, tipo) values (601, 401, 1, 101, 'AMARILLA')");
+        ejecutar("""
+                insert into tarjeta_acta (id, partido_id, jugador_id, fase_id, tipo, primera_amarilla_id)
+                values (602, 401, 1, 101, 'SEGUNDA_AMARILLA', 601)
+                """);
+        ejecutar("""
+                insert into sancion (id, temporada_id, fase_id, tipo, jugador_id, partidos_impuestos,
+                    tarjeta_id, tipo_tarjeta, motivo, registrada_por)
+                values (701, 11, 101, 'SUSPENSION_JUGADOR', 1, 4, 602, 'SEGUNDA_AMARILLA', 'Doble amarilla', 2)
+                """);
+        assertEquals(3, numero("select puntos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+        assertEquals(2, numero("select amarillas from estadistica_jugador_fase where fase_id = 101 and jugador_id = 1"));
+        assertEquals(3, numero("select peso_tarjetas from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+        assertEquals(4, numero("select partidos_pendientes from saldo_suspension where sancion_id = 701"));
+
+        ejecutar("""
+                insert into sancion (id, temporada_id, fase_id, tipo, equipo_id, motivo, registrada_por)
+                values (702, 11, 101, 'EXPULSION_EQUIPO', 30, 'Expulsión de prueba', 1)
+                """);
+        ejecutar("""
+                insert into acta (partido_id, fase_id, local_id, visitante_id, tipo, goles_local, goles_visitante,
+                    validada_en, modo_validacion, expulsion_id, equipo_expulsado_id)
+                values (402, 101, 30, 10, 'ADMINISTRATIVA', 0, 3, current_timestamp(6), 'EXPULSION_EQUIPO', 702, 30)
+                """);
+        ejecutar("insert into participacion_acta values (402, 2, 101, 10, 30, 10, 'Bea', 2)");
+        ejecutar("insert into gol_acta (partido_id, jugador_id) values (402, 2), (402, 2), (402, 2)");
+        ejecutar("insert into cumplimiento_sancion (sancion_id, partido_id, temporada_id) values (701, 402, 11)");
+        ejecutar("update sancion set anulada_en = current_timestamp(6), anulada_por = 1 where id = 702");
+
+        assertEquals(3, numero("select partidos_pendientes from saldo_suspension where sancion_id = 701"));
+        assertEquals(1, numero("select partidos from estadistica_jugador_fase where fase_id = 101 and jugador_id = 2"));
+        assertEquals(3, numero("select goles from estadistica_jugador_fase where fase_id = 101 and jugador_id = 2"));
+        assertEquals(6, numero("select puntos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+        assertEquals(0, numero("select count(*) from acta where partido_id = 403"));
+
+        ejecutar("""
+                insert into sancion (id, temporada_id, fase_id, tipo, equipo_id, puntos_deducidos, motivo, registrada_por)
+                values (703, 11, 101, 'DEDUCCION_PUNTOS', 10, 2, 'Deducción de prueba', 1)
+                """);
+        assertEquals(2, numero("""
+                select sum(puntos_deducidos) from sancion
+                where fase_id = 101 and equipo_id = 10 and tipo = 'DEDUCCION_PUNTOS' and anulada_en is null
+                """));
+        assertEquals(2, numero("select puntos_deducidos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+        assertEquals(4, numero("select puntos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+        ejecutar("update sancion set anulada_en = current_timestamp(6), anulada_por = 1 where id = 703");
+        assertEquals(6, numero("select puntos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+        ejecutar("update temporada set estado = 'TERMINADA' where id = 11");
+        assertEquals(1, numero("select count(*) from saldo_suspension where sancion_id = 701 and estado = 'CADUCADA' and partidos_pendientes = 0"));
+    }
+
+    @Test
+    void vinculaLaBajaConElAltaElegidaYConservaElOrdenSorteado() throws SQLException {
+        ejecutar("insert into equipo (id, torneo_id, nombre) values (60, 1, 'En espera desde antes')");
+        ejecutar("""
+                insert into lista_espera (id, torneo_id, equipo_id, inscrito_en) values
+                    (1, 1, 60, '2026-09-01 07:00:00'),
+                    (2, 1, 50, '2026-10-01 07:00:00')
+                """);
+        rechaza("insert into lista_espera (id, torneo_id, equipo_id) values (3, 1, 50)");
+        ejecutar("""
+                insert into sancion (id, temporada_id, fase_id, tipo, equipo_id, motivo, registrada_por)
+                values (703, 11, 101, 'EXPULSION_EQUIPO', 30, 'Expulsión de prueba', 1)
+                """);
+        ejecutar("""
+                insert into cambio_fase (id, torneo_id, temporada_origen_id, temporada_destino_id,
+                    fase_origen_id, fase_destino_id, creado_por)
+                values (801, 1, 11, 11, 101, 102, 1)
+                """);
+        rechaza("update cambio_fase set confirmado_en = current_timestamp(6), confirmado_por = 1 where id = 801");
+        ejecutar("""
+                insert into vacante_cambio_fase (id, cambio_id, torneo_id, fase_origen_id, fase_destino_id,
+                    equipo_baja_id, expulsion_id)
+                values (901, 801, 1, 101, 102, 30, 703)
+                """);
+        rechaza("""
+                insert into alta_lista_espera (entrada_id, vacante_id, torneo_id, fase_destino_id, equipo_id, confirmado_por)
+                values (1, 901, 1, 102, 50, 1)
+                """);
+        ejecutar("""
+                insert into alta_lista_espera (entrada_id, vacante_id, torneo_id, fase_destino_id, equipo_id, confirmado_por)
+                values (2, 901, 1, 102, 50, 1)
+                """);
+        ejecutar("update lista_espera set salida_en = current_timestamp(6) where id = 2");
+        ejecutar("""
+                insert into movimiento_equipo (cambio_id, equipo_id, torneo_id, fase_origen_id, fase_destino_id,
+                    unidad_origen_id, unidad_destino_id, tipo, vacante_id)
+                values (801, 50, 1, 101, 102, null, 202, 'ALTA', 901)
+                """);
+        assertEquals(60, numero("select equipo_id from lista_espera where salida_en is null"));
+
+        ejecutar("""
+                insert into sorteo (id, fase_id, unidad_id, tipo, clave_clasificacion)
+                values (1001, 101, 201, 'DESEMPATE_DIVISION', 'jornada-4-equipos-10-20')
+                """);
+        ejecutar("insert into resultado_sorteo values (1001, 101, 10, 2), (1001, 101, 20, 1)");
+        ejecutar("insert into clasificacion_cierre values (201, 101, 20, 1, 0, 1001)");
+        rechaza("insert into clasificacion_cierre values (201, 101, 30, 2, 0, 1001)");
+    }
+
+    private Instant hora(String hora) {
+        return Instant.parse("2026-11-01T" + hora + ":00Z");
+    }
+
+    private void limpiarReservaDePrueba() throws SQLException {
+        ejecutar("update partido set campo_id = null, inicio_previsto = null, fin_reserva = null where id = 401");
+        conexion.commit();
+    }
+
+    private void ejecutar(String sql) throws SQLException {
+        try (var sentencia = conexion.createStatement()) {
+            sentencia.executeUpdate(sql);
+        }
+    }
+
+    private long numero(String sql) throws SQLException {
+        try (var sentencia = conexion.createStatement(); var resultado = sentencia.executeQuery(sql)) {
+            assertTrue(resultado.next());
+            return resultado.getLong(1);
+        }
+    }
+
+    private void rechaza(String sql) throws SQLException {
+        var punto = conexion.setSavepoint();
+        try {
+            SQLException error = assertThrows(SQLException.class, () -> ejecutar(sql));
+            assertTrue(error.getSQLState().startsWith("23") || (!H2 && error.getErrorCode() == MYSQL_CHECK_VIOLADO),
+                    error.getMessage());
+        } finally {
+            conexion.rollback(punto);
+            conexion.releaseSavepoint(punto);
+        }
+    }
+}

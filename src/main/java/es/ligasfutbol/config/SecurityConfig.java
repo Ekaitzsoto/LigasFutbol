@@ -1,4 +1,4 @@
-package es.ligasfutbol.web;
+package es.ligasfutbol.config;
 
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
@@ -8,7 +8,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
-class SeguridadWeb {
+class SecurityConfig {
 
     @Bean
     SecurityFilterChain seguridad(HttpSecurity http) throws Exception {
