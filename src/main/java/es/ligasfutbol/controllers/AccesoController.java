@@ -24,7 +24,7 @@ class AccesoController {
     @GetMapping("/mi-area")
     String area(@AuthenticationPrincipal CuentaAutenticada cuenta, Model modelo) {
         modelo.addAttribute("accesos", accesoService.listarAccesos(cuenta.getId()));
-        return "mi-area";
+        return "mi_area";
     }
 
     @GetMapping("/privado/organizacion/{torneoId}")
@@ -44,6 +44,6 @@ class AccesoController {
 
     private String vistaPrivada(AccesoService.Acceso acceso, Model modelo) {
         modelo.addAttribute("acceso", acceso);
-        return "area-privada";
+        return "area_privada";
     }
 }

@@ -127,7 +127,7 @@ class EsquemaCompeticionTest {
     void autenticaYAutorizaPorRolTorneoYEquipo() throws Exception {
         var organizador = iniciarSesion(" ORGANIZACION@EXAMPLE.TEST ");
         mockMvc.perform(get("/mi-area").session(organizador))
-                .andExpect(status().isOk()).andExpect(view().name("mi-area"));
+                .andExpect(status().isOk()).andExpect(view().name("mi_area"));
         mockMvc.perform(get("/privado/organizacion/1").session(organizador)).andExpect(status().isOk());
         mockMvc.perform(get("/privado/organizacion/11").session(organizador)).andExpect(status().isForbidden());
         mockMvc.perform(get("/privado/arbitraje/1").session(organizador)).andExpect(status().isForbidden());

@@ -31,7 +31,7 @@ public class UsuarioService implements UserDetailsService {
         if (!usuario.getRepresentaciones().isEmpty()) {
             permisos.add(new SimpleGrantedAuthority("ROLE_RESPONSABLE"));
         }
-        return new CuentaAutenticada(usuario.getId(), usuario.getCorreo(), usuario.getClaveHash(),
+        return new CuentaAutenticada(usuario.getId(), usuario.getNombre(), usuario.getCorreo(), usuario.getClaveHash(),
                 usuario.isActivo(), permisos);
     }
 }
