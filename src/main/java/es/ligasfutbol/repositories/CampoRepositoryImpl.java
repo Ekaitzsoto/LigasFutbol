@@ -1,5 +1,7 @@
 package es.ligasfutbol.repositories;
 
+import java.util.List;
+
 import es.ligasfutbol.entities.Campo;
 import jakarta.persistence.LockModeType;
 import org.springframework.lang.NonNull;
@@ -35,5 +37,12 @@ public class CampoRepositoryImpl extends JpaRepositoryDelegado<Campo, Long> impl
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList()
                 .isEmpty();
+    }
+
+    @Override
+    public List<Campo> listarDeTemporada(long temporadaId) {
+        return entityManager().createQuery(
+                "select c from Campo c join c.temporadas t where t.id = :id order by c.nombre, c.id",
+                Campo.class).setParameter("id", temporadaId).getResultList();
     }
 }

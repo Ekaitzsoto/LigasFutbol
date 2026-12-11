@@ -1,5 +1,8 @@
 package es.ligasfutbol.entities;
 
+import java.time.Instant;
+
+import es.ligasfutbol.enums.EstadoFase;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -18,10 +21,6 @@ import lombok.Setter;
 @Setter
 public class Fase {
 
-    public enum Estado {
-        EN_PREPARACION, ABIERTA, CERRADA
-    }
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -35,8 +34,12 @@ public class Fase {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
-    private Estado estado;
+    private EstadoFase estado;
 
-    protected Fase() {
+    private Instant abiertaEn;
+
+    private Instant cierreFichasEn;
+
+    public Fase() {
     }
 }

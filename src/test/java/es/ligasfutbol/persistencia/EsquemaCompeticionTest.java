@@ -3,7 +3,9 @@ package es.ligasfutbol.persistencia;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -12,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import es.ligasfutbol.entities.Torneo;
+import es.ligasfutbol.services.DetalleTorneoService;
 import es.ligasfutbol.services.PartidoService;
 import es.ligasfutbol.services.TorneoService;
 import org.junit.jupiter.api.AfterEach;
@@ -62,6 +65,9 @@ class EsquemaCompeticionTest {
 
     @Autowired
     private PartidoService partidoService;
+
+    @Autowired
+    private DetalleTorneoService detalleTorneoService;
 
     @Autowired
     private TorneoService torneoService;
@@ -116,11 +122,72 @@ class EsquemaCompeticionTest {
     @Test
     void mantieneLaPortadaPublicaYProtegeElAreaPrivada() throws Exception {
         mockMvc.perform(get("/")).andExpect(status().isOk()).andExpect(view().name("inicio"));
+        mockMvc.perform(get("/torneo/1")).andExpect(status().isOk()).andExpect(view().name("torneo/torneo_detalle"));
+        mockMvc.perform(get("/torneo/999999")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/torneo/nuevo")).andExpect(redirectedUrl("http://localhost/login"));
         mockMvc.perform(get("/login")).andExpect(status().isOk()).andExpect(view().name("login"));
         mockMvc.perform(get("/mi-area")).andExpect(redirectedUrl("http://localhost/login"));
-        mockMvc.perform(get("/privado/organizacion/1")).andExpect(redirectedUrl("http://localhost/login"));
+        mockMvc.perform(get("/organizacion/1")).andExpect(redirectedUrl("http://localhost/login"));
         mockMvc.perform(post("/login").param("correo", "organizacion@example.test").param("password", CLAVE_DE_PRUEBA))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void muestraLaSiguienteJornadaYPermiteConsultarUnResultadoAnterior() {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            jdbcClient.sql("""
+                    insert into acta (partido_id, fase_id, local_id, visitante_id, tipo, goles_local, goles_visitante, registrada_por)
+                    values (401, 101, 10, 20, 'ORDINARIA', 5, 3, 1)
+                    """).update();
+            jdbcClient.sql("""
+                    insert into asignacion_arbitral (partido_id, torneo_id, arbitro_id, asignado_por)
+                    values (401, 1, 2, 1)
+                    """).update();
+            partidoService.programar(402, 1, Instant.parse("2026-11-08T09:00:00Z"));
+
+            jdbcClient.sql("insert into division_temporada (id, temporada_id, nivel, nombre, cupo) values (101, 11, 2, 'Plata', 2)")
+                    .update();
+            jdbcClient.sql("insert into unidad_fase (id, fase_id, temporada_id, division_id) values (203, 101, 11, 101)")
+                    .update();
+            jdbcClient.sql("insert into equipo (id, torneo_id, nombre) values (60, 1, 'E'), (70, 1, 'F')").update();
+            jdbcClient.sql("insert into inscripcion_temporada values (11, 60, 1), (11, 70, 1)").update();
+            jdbcClient.sql("""
+                    insert into plaza_fase (unidad_id, numero, fase_id, temporada_id, equipo_id, tipo)
+                    values (203, 1, 101, 11, 60, 'EQUIPO'), (203, 2, 101, 11, 70, 'EQUIPO')
+                    """).update();
+            jdbcClient.sql("""
+                    insert into partido (id, torneo_id, temporada_id, fase_id, jornada_id, unidad_id, local_id,
+                        visitante_id, equipo_menor_id, equipo_mayor_id)
+                    values (405, 1, 11, 101, 301, 203, 60, 70, 60, 70)
+                    """).update();
+
+            var detalle = detalleTorneoService.consultar(1, null, null).orElseThrow();
+            assertEquals(1, detalle.getDivisionActiva());
+            assertEquals(List.of("Primera", "Plata"), detalle.getDivisiones().stream().map(DetalleTorneoService.DivisionVista::getNombre).toList());
+            var actual = detalle.getDivisiones().getFirst();
+            assertEquals(2, actual.getJornadaActiva());
+            assertEquals(List.of(1, 2, 3, 4), actual.getJornadas());
+            assertEquals("Campo 1", actual.getPartidos().getFirst().getCampo());
+            assertEquals("08/11/2026 · 10:00", actual.getPartidos().getFirst().getHorario());
+            assertEquals(null, actual.getPartidos().getFirst().getMarcador());
+
+            var primeraFila = actual.getTabla().getFilas().getFirst();
+            assertEquals("A", primeraFila.getNombre());
+            assertEquals(3L, primeraFila.getBalance().getPuntos());
+
+            var anterior = detalleTorneoService.consultar(1, 1, 1).orElseThrow().getDivisiones().getFirst();
+            assertEquals(1, anterior.getJornadaActiva());
+            assertEquals("5 - 3", anterior.getPartidos().getFirst().getMarcador());
+            assertEquals("Árbitro", anterior.getPartidos().getFirst().getArbitro());
+
+            var plata = detalleTorneoService.consultar(1, 2, 1).orElseThrow();
+            assertEquals(2, plata.getDivisionActiva());
+            var segunda = plata.getDivisiones().get(1);
+            assertEquals(List.of("E", "F"), segunda.getTabla().getFilas().stream().map(fila -> fila.getNombre()).toList());
+            assertEquals(List.of("E"), segunda.getPartidos().stream().map(DetalleTorneoService.PartidoVista::getLocal).toList());
+            assertEquals(2, plata.getDivisiones().getFirst().getJornadaActiva());
+        });
     }
 
     @Test
@@ -128,22 +195,22 @@ class EsquemaCompeticionTest {
         var organizador = iniciarSesion(" ORGANIZACION@EXAMPLE.TEST ");
         mockMvc.perform(get("/mi-area").session(organizador))
                 .andExpect(status().isOk()).andExpect(view().name("mi_area"));
-        mockMvc.perform(get("/privado/organizacion/1").session(organizador)).andExpect(status().isOk());
-        mockMvc.perform(get("/privado/organizacion/11").session(organizador)).andExpect(status().isForbidden());
-        mockMvc.perform(get("/privado/arbitraje/1").session(organizador)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/organizacion/1").session(organizador)).andExpect(status().isOk());
+        mockMvc.perform(get("/organizacion/11").session(organizador)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/arbitraje/1").session(organizador)).andExpect(status().isForbidden());
 
         var arbitro = iniciarSesion("arbitro@example.test");
-        mockMvc.perform(get("/privado/arbitraje/1").session(arbitro)).andExpect(status().isOk());
-        mockMvc.perform(get("/privado/organizacion/1").session(arbitro)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/arbitraje/1").session(arbitro)).andExpect(status().isOk());
+        mockMvc.perform(get("/organizacion/1").session(arbitro)).andExpect(status().isForbidden());
 
         var responsable = iniciarSesion("responsable@example.test");
-        mockMvc.perform(get("/privado/equipos/10").session(responsable)).andExpect(status().isOk());
-        mockMvc.perform(get("/privado/equipos/20").session(responsable)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/equipos/10").session(responsable)).andExpect(status().isOk());
+        mockMvc.perform(get("/equipos/20").session(responsable)).andExpect(status().isForbidden());
 
         // Un permiso retirado deja de conceder acceso aunque la sesión siga abierta.
         jdbcClient.sql("delete from representante_equipo where equipo_id = 10").update();
         try {
-            mockMvc.perform(get("/privado/equipos/10").session(responsable)).andExpect(status().isForbidden());
+            mockMvc.perform(get("/equipos/10").session(responsable)).andExpect(status().isForbidden());
         } finally {
             jdbcClient.sql("insert into representante_equipo (equipo_id, usuario_id) values (10, 3)").update();
         }
@@ -245,6 +312,36 @@ class EsquemaCompeticionTest {
 
         rechaza("insert into descanso_jornada (jornada_id, fase_id, unidad_id, equipo_id, plaza_descanso) values (303, 101, 201, 10, 1)");
         assertEquals(0, numero("select partidos from balance_equipo_fase where fase_id = 101 and equipo_id = 10"));
+    }
+
+    @Test
+    void impideSolapesDelArbitroEnCamposDistintosYAlTrasladarJornadas() {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            jdbcClient.sql("insert into campo_temporada values (11, 2)").update();
+            jdbcClient.sql("""
+                    insert into asignacion_arbitral (partido_id, torneo_id, arbitro_id, asignado_por)
+                    values (401, 1, 2, 1)
+                    """).update();
+            partidoService.programar(401, 1, hora("09:00"));
+
+            var solape = assertThrows(IllegalStateException.class,
+                    () -> partidoService.programarConDesignacion(402, 2, hora("09:50"), 2L));
+            assertTrue(solape.getMessage().contains("El árbitro ya tiene otro partido"));
+            partidoService.programarConDesignacion(402, 2, hora("09:55"), 2L);
+
+            jdbcClient.sql("""
+                    insert into asignacion_arbitral (partido_id, torneo_id, arbitro_id, asignado_por)
+                    values (402, 1, 2, 1)
+                    """).update();
+            var inicio = Instant.parse("2026-11-02T09:50:00Z");
+            partidoService.programar(402, 2, inicio);
+            assertThrows(IllegalStateException.class, () -> partidoService.trasladarPartidosDeJornada(
+                    302, LocalDate.of(2026, 11, 1), ZoneId.of("Europe/Madrid")));
+            var guardado = jdbcClient.sql("select inicio_previsto from partido where id = 402")
+                    .query(OffsetDateTime.class).single().toInstant();
+            assertEquals(inicio, guardado);
+        });
     }
 
     @Test

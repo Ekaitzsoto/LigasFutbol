@@ -1,32 +1,33 @@
-<jsp:include page="/WEB-INF/jsp/fragmentos/base_inicio.jsp">
+<jsp:include page="/WEB-INF/jsp/comun/base_inicio.jsp">
     <jsp:param name="tituloPagina" value="Mi área · Ligas de fútbol"/>
 </jsp:include>
 
-<main class="mx-auto max-w-5xl px-6 py-12">
+<jsp:include page="/WEB-INF/jsp/comun/breadcrumb.jsp">
+    <jsp:param name="breadcrumb" value="/|Inicio"/>
+    <jsp:param name="breadcrumb" value="/mi-area|Mi área"/>
+</jsp:include>
 
-    <jsp:include page="/WEB-INF/jsp/fragmentos/breadcrumb.jsp">
-        <jsp:param name="breadcrumb" value="/|Inicio"/>
-        <jsp:param name="breadcrumb" value="/mi-area|Mi área"/>
-    </jsp:include>
-    
-    <h1 class="mb-6 text-3xl font-bold tracking-tight">Mi área</h1>
-    <c:choose>
-        <c:when test="${empty accesos}">
-            <p class="rounded-lg border border-stone-200 bg-white p-5 text-stone-600">Tu cuenta todavía no tiene accesos asignados.</p>
-        </c:when>
-        <c:otherwise>
-            <ul class="grid gap-4 sm:grid-cols-2">
-                <c:forEach var="acceso" items="${accesos}">
-                    <li>
-                        <a href="<c:url value='${acceso.ruta}'/>" class="block rounded-lg border border-stone-200 bg-white p-5 hover:border-emerald-700">
-                            <span class="block font-semibold"><c:out value="${acceso.titulo}"/></span>
-                            <span class="block text-sm text-stone-600"><c:out value="${acceso.ambito}"/></span>
-                        </a>
-                    </li>
-                </c:forEach>
-            </ul>
-        </c:otherwise>
-    </c:choose>
-</main>
+<h1 class="mb-5 fw-bold">Mi área</h1>
+<c:if test="${puedeCrearTorneo}">
+    <a href="<c:url value='/torneo/nuevo'/>" class="btn-solid theme-success btn-lg mb-5">Crear torneo</a>
+</c:if>
 
-<jsp:include page="/WEB-INF/jsp/fragmentos/base_fin.jsp"/>
+<c:choose>
+    <c:when test="${empty accesos}">
+        <p class="card p-5 fg-2">Tu cuenta todavía no tiene accesos asignados.</p>
+    </c:when>
+    <c:otherwise>
+        <ul class="row g-4 list-unstyled">
+            <c:forEach var="acceso" items="${accesos}">
+                <li class="col-12 sm:col-6">
+                    <a href="<c:url value='${acceso.ruta}'/>" class="list-group-item list-group-item-action border rounded p-5 bg-body d-block text-decoration-none">
+                        <span class="d-block fw-semibold"><c:out value="${acceso.titulo}"/></span>
+                        <span class="d-block small fg-2 text-break"><c:out value="${acceso.ambito}"/></span>
+                    </a>
+                </li>
+            </c:forEach>
+        </ul>
+    </c:otherwise>
+</c:choose>
+
+<jsp:include page="/WEB-INF/jsp/comun/base_fin.jsp"/>

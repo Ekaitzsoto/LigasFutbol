@@ -27,6 +27,6 @@ public class RepresentanteEquipo {
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;
 
-    protected RepresentanteEquipo() {
+    public RepresentanteEquipo() {
     }
 }

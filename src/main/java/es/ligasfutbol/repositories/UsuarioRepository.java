@@ -10,4 +10,6 @@ import org.springframework.data.repository.NoRepositoryBean;
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     Optional<Usuario> buscarPorCorreo(String correo);
+
+    void bloquear(long usuarioId);
 }

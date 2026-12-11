@@ -20,7 +20,7 @@ class JspConfig {
             grupo.addUrlPattern("*.jsp");
             grupo.setPageEncoding("UTF-8");
             grupo.setDefaultContentType("text/html; charset=UTF-8");
-            grupo.addIncludePrelude("/WEB-INF/jsp/fragmentos/taglibs.jsp");
+            grupo.addIncludePrelude("/WEB-INF/jsp/comun/taglibs.jsp");
             contexto.setJspConfigDescriptor(new JspConfigDescriptorImpl(
                     List.of(new JspPropertyGroupDescriptorImpl(grupo)), List.of()));
         };

@@ -7,7 +7,7 @@
         <jsp-property-group>
             <url-pattern>*.jsp</url-pattern>
             <page-encoding>UTF-8</page-encoding>
-            <include-prelude>/WEB-INF/jsp/fragmentos/taglibs.jsp</include-prelude>
+            <include-prelude>/WEB-INF/jsp/comun/taglibs.jsp</include-prelude>
             <default-content-type>text/html; charset=UTF-8</default-content-type>
         </jsp-property-group>
     </jsp-config>

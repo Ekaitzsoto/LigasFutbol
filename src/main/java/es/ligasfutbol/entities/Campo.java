@@ -34,6 +34,6 @@ public class Campo {
             inverseJoinColumns = @JoinColumn(name = "temporada_id"))
     private Set<Temporada> temporadas = new HashSet<>();
 
-    protected Campo() {
+    public Campo() {
     }
 }

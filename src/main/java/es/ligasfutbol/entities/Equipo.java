@@ -27,6 +27,6 @@ public class Equipo {
     @Column(nullable = false, length = 120)
     private String nombre;
 
-    protected Equipo() {
+    public Equipo() {
     }
 }

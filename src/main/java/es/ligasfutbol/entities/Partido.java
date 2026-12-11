@@ -1,6 +1,7 @@
 package es.ligasfutbol.entities;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -54,13 +55,15 @@ public class Partido {
 
     private Long campoId;
 
+    private LocalDate fechaPrevista;
+
     private Instant inicioPrevisto;
 
     private Instant finReserva;
 
     private Instant disputadoEn;
 
-    protected Partido() {
+    public Partido() {
     }
 
     public boolean estaDisputado() {

@@ -2,6 +2,7 @@ package es.ligasfutbol.entities;
 
 import java.io.Serializable;
 
+import es.ligasfutbol.enums.Rol;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.EmbeddedId;
@@ -21,10 +22,6 @@ import lombok.Setter;
 @Setter
 public class UsuarioRolTorneo {
 
-    public enum Rol {
-        ORGANIZADOR, ARBITRO
-    }
-
     @EmbeddedId
     private Clave id;
 
@@ -39,6 +36,15 @@ public class UsuarioRolTorneo {
     private Usuario usuario;
 
     protected UsuarioRolTorneo() {
+    }
+
+    public UsuarioRolTorneo(Torneo torneo, Usuario usuario, Rol rol) {
+        this.torneo = torneo;
+        this.usuario = usuario;
+        this.id = new Clave();
+        id.setTorneoId(torneo.getId());
+        id.setUsuarioId(usuario.getId());
+        id.setRol(rol);
     }
 
     @Embeddable

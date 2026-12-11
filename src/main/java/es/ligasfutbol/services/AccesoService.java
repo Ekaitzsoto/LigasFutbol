@@ -5,7 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 
 import es.ligasfutbol.entities.Usuario;
-import es.ligasfutbol.entities.UsuarioRolTorneo.Rol;
+import es.ligasfutbol.enums.Rol;
 import es.ligasfutbol.repositories.UsuarioRepository;
 import lombok.Getter;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,11 +25,15 @@ public class AccesoService {
         var accesos = new ArrayList<Acceso>();
         for (var asignacion : usuario.getRolesTorneo()) {
             var torneo = asignacion.getTorneo();
-            accesos.add(Acceso.torneo(torneo.getId(), torneo.getNombre(), asignacion.getId().getRol()));
+            if (asignacion.getId().getRol() != Rol.RESPONSABLE) {
+                accesos.add(Acceso.torneo(torneo.getId(), torneo.getNombre(), asignacion.getId().getRol()));
+            }
         }
         for (var representacion : usuario.getRepresentaciones()) {
             var equipo = representacion.getEquipo();
-            accesos.add(Acceso.equipo(equipo.getId(), equipo.getNombre(), equipo.getTorneo().getNombre()));
+            if (tieneRolResponsable(usuario, equipo.getTorneo().getId())) {
+                accesos.add(Acceso.equipo(equipo.getId(), equipo.getNombre(), equipo.getTorneo().getNombre()));
+            }
         }
         accesos.sort(Comparator.comparing(Acceso::getTitulo).thenComparing(Acceso::getRuta));
         return accesos;
@@ -44,14 +48,21 @@ public class AccesoService {
     }
 
     public Acceso accesoEquipo(long usuarioId, long equipoId) {
-        return cuentaActiva(usuarioId).getRepresentaciones().stream()
+        var usuario = cuentaActiva(usuarioId);
+        return usuario.getRepresentaciones().stream()
                 .filter(representacion -> representacion.getEquipoId() == equipoId)
+                .filter(representacion -> tieneRolResponsable(usuario, representacion.getEquipo().getTorneo().getId()))
                 .findFirst()
                 .map(representacion -> {
                     var equipo = representacion.getEquipo();
                     return Acceso.equipo(equipoId, equipo.getNombre(), equipo.getTorneo().getNombre());
                 })
                 .orElseThrow(() -> new AccessDeniedException("No tienes acceso a este equipo"));
+    }
+
+    private boolean tieneRolResponsable(Usuario usuario, long torneoId) {
+        return usuario.getRolesTorneo().stream().anyMatch(asignacion ->
+                asignacion.getId().getTorneoId() == torneoId && asignacion.getId().getRol() == Rol.RESPONSABLE);
     }
 
     private Usuario cuentaActiva(long usuarioId) {
@@ -75,13 +86,14 @@ public class AccesoService {
 
         private static Acceso torneo(long torneoId, String nombre, Rol rol) {
             return switch (rol) {
-                case ORGANIZADOR -> new Acceso("Organización", nombre, "/privado/organizacion/" + torneoId);
-                case ARBITRO -> new Acceso("Arbitraje", nombre, "/privado/arbitraje/" + torneoId);
+                case ORGANIZADOR -> new Acceso("Organización", nombre, "/organizacion/" + torneoId);
+                case ARBITRO -> new Acceso("Arbitraje", nombre, "/arbitraje/" + torneoId);
+                case RESPONSABLE -> throw new IllegalArgumentException("El acceso de responsable requiere un equipo");
             };
         }
 
         private static Acceso equipo(long equipoId, String nombre, String torneo) {
-            return new Acceso("Gestión de equipo", nombre + " · " + torneo, "/privado/equipos/" + equipoId);
+            return new Acceso("Gestión de equipo", nombre + " · " + torneo, "/equipos/" + equipoId);
         }
     }
 }

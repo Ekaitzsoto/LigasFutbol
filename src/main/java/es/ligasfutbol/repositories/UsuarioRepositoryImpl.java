@@ -3,6 +3,7 @@ package es.ligasfutbol.repositories;
 import java.util.Optional;
 
 import es.ligasfutbol.entities.Usuario;
+import jakarta.persistence.LockModeType;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Repository;
 
@@ -13,6 +14,11 @@ public class UsuarioRepositoryImpl extends JpaRepositoryDelegado<Usuario, Long> 
     @NonNull
     protected Class<Usuario> tipoEntidad() {
         return Usuario.class;
+    }
+
+    @Override
+    public void bloquear(long usuarioId) {
+        entityManager().find(Usuario.class, usuarioId, LockModeType.PESSIMISTIC_WRITE);
     }
 
     @Override

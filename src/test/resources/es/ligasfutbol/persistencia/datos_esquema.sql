@@ -7,7 +7,7 @@ insert into usuario (id, nombre, correo, clave_hash) values
     (3, 'Responsable', 'responsable@example.test', 'hash-de-prueba'),
     (4, 'Cuenta inactiva', 'inactivo@example.test', 'hash-de-prueba');
 update usuario set activo = false where id = 4;
-insert into usuario_rol_torneo values (1, 1, 'ORGANIZADOR'), (1, 2, 'ARBITRO');
+insert into usuario_rol_torneo values (1, 1, 'ORGANIZADOR'), (1, 2, 'ARBITRO'), (1, 3, 'RESPONSABLE');
 
 insert into temporada (id, torneo_id, numero, nombre, estado, minutos_reserva, maximo_fichas) values
     (10, 1, 1, 'Edición histórica', 'TERMINADA', 55, 20),

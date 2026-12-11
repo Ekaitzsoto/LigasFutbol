@@ -33,12 +33,15 @@ public class Usuario {
     @Column(nullable = false)
     private boolean activo = true;
 
+    @Column(nullable = false)
+    private boolean organizador;
+
     @OneToMany(mappedBy = "usuario")
     private Set<UsuarioRolTorneo> rolesTorneo = new HashSet<>();
 
     @OneToMany(mappedBy = "usuario")
     private Set<RepresentanteEquipo> representaciones = new HashSet<>();
 
-    protected Usuario() {
+    public Usuario() {
     }
 }

@@ -1,5 +1,7 @@
 package es.ligasfutbol.repositories;
 
+import java.util.List;
+
 import java.time.Instant;
 import java.util.Optional;
 
@@ -51,5 +53,20 @@ public class PartidoRepositoryImpl extends JpaRepositoryDelegado<Partido, Long> 
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList()
                 .isEmpty();
+    }
+
+    @Override
+    public List<Partido> listarDeJornada(long jornadaId) {
+        return entityManager().createQuery(
+                "select p from Partido p where p.jornadaId = :id order by p.campoId, p.id", Partido.class)
+                .setParameter("id", jornadaId)
+                .getResultList();
+    }
+
+    @Override
+    public List<Partido> listarDeFase(long faseId) {
+        return entityManager().createQuery(
+                "select p from Partido p where p.faseId = :id order by p.unidadId, p.id",
+                Partido.class).setParameter("id", faseId).getResultList();
     }
 }

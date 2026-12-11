@@ -1,0 +1,15 @@
+package es.ligasfutbol.repositories;
+
+import java.util.Optional;
+
+import es.ligasfutbol.entities.Fase;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.NoRepositoryBean;
+
+@NoRepositoryBean
+public interface FaseRepository extends JpaRepository<Fase, Long> {
+
+    Optional<Fase> buscarParaDetalle(long torneoId);
+
+    Optional<Fase> buscarPrimeraDeTemporada(long temporadaId);
+}

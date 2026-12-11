@@ -1,5 +1,7 @@
 package es.ligasfutbol.repositories;
 
+import java.util.List;
+
 import java.time.Instant;
 import java.util.Optional;
 
@@ -15,4 +17,8 @@ public interface PartidoRepository extends JpaRepository<Partido, Long> {
     boolean tieneActa(long partidoId);
 
     boolean existeSolape(long partidoId, long campoId, Instant inicio, Instant fin);
+
+    List<Partido> listarDeJornada(long jornadaId);
+
+    List<Partido> listarDeFase(long faseId);
 }

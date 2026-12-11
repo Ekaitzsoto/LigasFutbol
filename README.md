@@ -33,7 +33,7 @@ forman parte del alcance previsto.
 
 - **Java 21, Spring Boot 3.5 y Spring MVC** para el servidor y las rutas web.
 - **JSP y Jakarta JSTL** para renderizar las páginas en el servidor.
-- **Tailwind CSS 4** para los estilos, compilados con el CLI independiente e incluidos en el WAR.
+- **Bootstrap 6.0.0-alpha.2** para los componentes y los estilos, cargado desde jsDelivr.
 - **Spring Security** para la autenticación por correo, las contraseñas BCrypt y el control de acceso.
 - **Spring Data JPA e Hibernate** para la persistencia.
 - **H2, MySQL 8.4 y Flyway** para la base local, el perfil MySQL y las migraciones.
@@ -48,16 +48,34 @@ mvn clean verify
 java -jar target/ligas-futbol.war
 ```
 
-Abre [la portada local](http://localhost:8080/). Maven ejecuta el CLI
-independiente de Tailwind para compilar los estilos a partir de los JSP y
-empaqueta `/css/app.css` en el WAR. En macOS y Linux, el primer build descarga
-la versión fijada con `curl`, verifica su SHA-256 y la guarda en `.tools/`.
-
-En Windows o si ya tienes el CLI oficial instalado, puedes indicar su ruta
-con `mvn "-Dtailwind.executable=/ruta/a/tailwindcss" clean verify`.
+Abre [la portada local](http://localhost:8080/). El navegador carga el CSS y JavaScript de
+Bootstrap 6.0 desde jsDelivr con la versión fijada y verificación de integridad.
+Las vistas usan los colores semánticos del tema de Bootstrap, como `theme-success` para acciones y confirmaciones.
 
 El perfil local usa H2 y conserva los datos en `data/ligas-futbol-nueva.mv.db`.
 Flyway aplica las migraciones y Hibernate valida el esquema al arrancar.
+
+### Importar Liga F7 Grupo RJ 2026/2027
+
+El script `scripts/ImportarLigaF7GrupoRJ.java` carga los 135 resultados
+publicados hasta el 29 de noviembre de 2026 para las tres divisiones.
+Crea un torneo con 30 equipos y registra los marcadores como actas validadas
+a nombre de una cuenta organizadora activa. Conserva la fecha de cada partido
+y comprueba los balances de los 30 equipos antes de confirmar la transacción.
+
+Con las migraciones aplicadas, sustituye `ID_ORGANIZADOR` por el identificador
+de la cuenta. Para H2 en modo fichero, detén primero la aplicación.
+
+```sh
+java -cp "$HOME/.m2/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar" \
+  scripts/ImportarLigaF7GrupoRJ.java \
+  'jdbc:h2:file:./data/ligas-futbol-nueva;IFEXISTS=TRUE;OPTIMIZE_REUSE_RESULTS=FALSE' \
+  ID_ORGANIZADOR
+```
+
+El script usa `sa` y contraseña vacía por defecto. Puedes especificar las
+credenciales mediante `LIGA_F7_DB_USER` y `LIGA_F7_DB_PASSWORD`.
+Si ya existe un torneo llamado `Liga F7 Grupo RJ`, la carga se cancela.
 
 ## Desarrollo
 

@@ -1,24 +1,21 @@
 package es.ligasfutbol.security;
 
+import java.util.Arrays;
 import java.util.Collection;
-import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
+import es.ligasfutbol.enums.Rol;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 
-public final class CuentaAutenticada extends User {
+public final class UserDetails extends User {
 
-    private static final Map<String, String> NOMBRES_ROL = Map.of(
-            "ROLE_ORGANIZADOR", "Organizador",
-            "ROLE_ARBITRO", "Árbitro",
-            "ROLE_RESPONSABLE", "Responsable de equipo");
+    public static final String PERMISO_CREAR_TORNEO = "CREAR_TORNEO";
 
     private final long id;
     private final String nombre;
 
-    public CuentaAutenticada(long id, String nombre, String correo, String claveHash, boolean activo,
+    public UserDetails(long id, String nombre, String correo, String claveHash, boolean activo,
             Collection<? extends GrantedAuthority> permisos) {
         super(correo, claveHash, activo, true, true, true, permisos);
         this.id = id;
@@ -34,10 +31,9 @@ public final class CuentaAutenticada extends User {
     }
 
     public String getRolesVisibles() {
-        return getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .map(NOMBRES_ROL::get)
-                .filter(Objects::nonNull)
+        return Arrays.stream(Rol.values())
+                .filter(rol -> getAuthorities().stream().anyMatch(permiso -> rol.autoridad().equals(permiso.getAuthority())))
+                .map(Rol::getEtiqueta)
                 .collect(Collectors.joining(" · "));
     }
 }

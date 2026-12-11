@@ -9,5 +9,7 @@ import org.springframework.data.repository.NoRepositoryBean;
 @NoRepositoryBean
 public interface TorneoRepository extends JpaRepository<Torneo, Long> {
 
+    void bloquear(long torneoId);
+
     List<Torneo> findAllByOrderByNombreAscIdAsc();
 }
