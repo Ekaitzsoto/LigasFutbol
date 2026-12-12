@@ -11,5 +11,4 @@ public interface UnidadFaseRepository extends JpaRepository<UnidadFase, Long> {
 
     List<UnidadFase> listarDeFase(long faseId);
 
-    List<UnidadFase> listarGrupos(long faseId);
 }

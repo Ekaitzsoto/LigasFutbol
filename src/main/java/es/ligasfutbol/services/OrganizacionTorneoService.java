@@ -95,15 +95,17 @@ public class OrganizacionTorneoService {
         var arbitros = usuarioRolTorneoRepository.listarUsuarios(torneoId, Rol.ARBITRO, false).stream()
                 .map(usuario -> new Arbitro(usuario.getId(), usuario.getNombre(), usuario.getCorreo(), usuario.isActivo()))
                 .toList();
-        var temporada = temporadaRepository.buscarPrimeraDeTorneo(torneoId).orElse(null);
+        var fase = faseRepository.buscarParaOrganizacion(torneoId).orElse(null);
+        var temporada = fase == null ? temporadaRepository.buscarPrimeraDeTorneo(torneoId).orElse(null)
+                : fase.getTemporada();
         if (temporada == null) {
-            return new Panel(acceso, estado, null, 0, 0, List.of(), List.of(), arbitros, false, false, false, false);
+            return new Panel(acceso, estado, null, null, null, 0, 0, List.of(), List.of(), arbitros,
+                    false, false, false, false);
         }
 
-        var fase = faseRepository.buscarPrimeraDeTemporada(temporada.getId()).orElse(null);
         var equipos = inscripcionTemporadaRepository.listarEquipos(temporada.getId());
-        var grupos = fase == null ? List.<Grupo>of() : unidadFaseRepository.listarGrupos(fase.getId()).stream()
-                .map(unidad -> new Grupo(unidad.getGrupo(), unidad.getPlazas().entrySet().stream()
+        var grupos = fase == null ? List.<Grupo>of() : unidadFaseRepository.listarDeFase(fase.getId()).stream()
+                .map(unidad -> new Grupo(unidad.getNombreCompeticion(), unidad.getPlazas().entrySet().stream()
                         .sorted(Map.Entry.comparingByKey())
                         .map(Map.Entry::getValue)
                         .map(plaza -> plaza.getTipo() == TipoPlaza.DESCANSO ? "Descanso" : plaza.getEquipo().getNombre())
@@ -117,7 +119,8 @@ public class OrganizacionTorneoService {
         var equiposInscritos = equipos.stream()
                 .map(equipo -> new EquipoInscrito(equipo.getId(), equipo.getNombre()))
                 .toList();
-        return new Panel(acceso, estado, temporada.getNombre(), cupo, cupos.size(), equiposInscritos,
+        return new Panel(acceso, estado, temporada.getNombre(), fase == null ? null : fase.getNumero(),
+                fase == null ? null : fase.getEstado(), cupo, cupos.size(), equiposInscritos,
                 grupos, arbitros, inscripcionEditable && equipos.size() < cupo, inscripcionEditable,
                 inscripcionEditable && puedeCerrarInscripciones(equipos.size(), cupos),
                 preparando && estado == EstadoTorneo.CONFIGURANDO_GRUPOS);
@@ -371,6 +374,8 @@ public class OrganizacionTorneoService {
         AccesoService.Acceso acceso;
         EstadoTorneo estado;
         String temporada;
+        Integer numeroFase;
+        EstadoFase estadoFase;
         long cupo;
         int numeroGrupos;
         List<EquipoInscrito> equipos;
@@ -398,7 +403,7 @@ public class OrganizacionTorneoService {
 
     @Value
     public static class Grupo {
-        String letra;
+        String nombre;
         List<String> equipos;
     }
 

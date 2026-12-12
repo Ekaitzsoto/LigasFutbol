@@ -1,5 +1,7 @@
 package es.ligasfutbol.repositories;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import es.ligasfutbol.entities.Fase;
@@ -12,4 +14,10 @@ public interface FaseRepository extends JpaRepository<Fase, Long> {
     Optional<Fase> buscarParaDetalle(long torneoId);
 
     Optional<Fase> buscarPrimeraDeTemporada(long temporadaId);
+
+    Optional<Fase> buscarParaOrganizacion(long torneoId);
+
+    Optional<Fase> bloquearParaOrganizacion(long torneoId);
+
+    List<Fase> bloquearProgramadas(Instant ahora);
 }

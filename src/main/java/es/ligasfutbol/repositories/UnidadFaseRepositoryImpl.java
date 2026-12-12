@@ -26,11 +26,4 @@ public class UnidadFaseRepositoryImpl extends JpaRepositoryDelegado<UnidadFase, 
                 .setParameter("faseId", faseId)
                 .getResultList();
     }
-
-    @Override
-    public List<UnidadFase> listarGrupos(long faseId) {
-        return entityManager().createQuery(
-                "select u from UnidadFase u where u.fase.id = :id and u.grupo is not null order by length(u.grupo), u.grupo",
-                UnidadFase.class).setParameter("id", faseId).getResultList();
-    }
 }

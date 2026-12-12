@@ -29,13 +29,13 @@ import es.ligasfutbol.repositories.CampoRepository;
 import es.ligasfutbol.repositories.FaseRepository;
 import es.ligasfutbol.repositories.JornadaRepository;
 import es.ligasfutbol.repositories.PartidoRepository;
-import es.ligasfutbol.repositories.TemporadaRepository;
 import es.ligasfutbol.repositories.TorneoRepository;
 import es.ligasfutbol.repositories.UnidadFaseRepository;
 import es.ligasfutbol.repositories.UsuarioRolTorneoRepository;
 import es.ligasfutbol.services.OrganizacionTorneoService.CambioNoPermitido;
 import lombok.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,9 +48,6 @@ public class CalendarioTorneoService {
 
     @Autowired
     private TorneoRepository torneoRepository;
-
-    @Autowired
-    private TemporadaRepository temporadaRepository;
 
     @Autowired
     private FaseRepository faseRepository;
@@ -79,11 +76,12 @@ public class CalendarioTorneoService {
     @Transactional(readOnly = true)
     public Calendario consultar(long usuarioId, long torneoId) {
         var acceso = accesoService.accesoTorneo(usuarioId, torneoId, Rol.ORGANIZADOR);
-        var fase = buscarFaseInicial(torneoId);
-        var estado = comprobarCalendarioDisponible(fase);
+        var fase = faseRepository.buscarParaOrganizacion(torneoId)
+                .orElseThrow(() -> new CambioNoPermitido("El torneo todavía no tiene una fase configurada."));
+        comprobarCalendarioDisponible(fase);
         var temporada = fase.getTemporada();
         var zona = ZoneId.of(temporada.getTorneo().getZonaHoraria());
-        var grupos = unidadFaseRepository.listarGrupos(fase.getId());
+        var grupos = unidadFaseRepository.listarDeFase(fase.getId());
         var jornadas = jornadaRepository.listarDeFase(fase.getId());
         var partidos = partidoRepository.listarDeFase(fase.getId()).stream()
                 .collect(Collectors.groupingBy(Partido::getJornadaId));
@@ -100,7 +98,7 @@ public class CalendarioTorneoService {
                     equipos.add(equipo.getId());
                 }
             });
-            return new Grupo(grupo.getId(), grupo.getGrupo(), equipos, grupo.getPlazas().size());
+            return new Grupo(grupo.getId(), grupo.getNombreCompeticion(), equipos, grupo.getPlazas().size());
         }).toList();
         boolean editable = fase.getEstado() != EstadoFase.CERRADA;
         var detalle = new ArrayList<JornadaVista>();
@@ -124,7 +122,7 @@ public class CalendarioTorneoService {
                 if (!partidosGrupo.isEmpty() || (grupo.getPlazas() >= 2 && jornada.getNumero() <= rondas)) {
                     var descansos = grupo.getEquipos().stream()
                             .filter(id -> !convocados.contains(id)).map(nombres::get).sorted().toList();
-                    cruces.add(new GrupoVista(grupo.getLetra(), partidosGrupo, descansos));
+                    cruces.add(new GrupoVista(grupo.getNombre(), partidosGrupo, descansos));
                 }
             }
             detalle.add(new JornadaVista(jornada.getId(), jornada.getNumero(), jornada.getFecha(), cruces,
@@ -132,9 +130,9 @@ public class CalendarioTorneoService {
         }
 
         return new Calendario(acceso, zona.getId(),
-                estado == EstadoTorneo.CONFIGURANDO_CALENDARIO && jornadas.isEmpty()
+                calendarioPendiente(fase) && jornadas.isEmpty()
                         && plantillas.stream().anyMatch(grupo -> grupo.getEquipos().size() >= 2),
-                estado == EstadoTorneo.CONFIGURANDO_CALENDARIO && !jornadas.isEmpty(),
+                calendarioPendiente(fase) && !jornadas.isEmpty(),
                 detalle,
                 campoRepository.listarDeTemporada(temporada.getId()),
                 usuarioRolTorneoRepository.listarUsuarios(torneoId, Rol.ARBITRO, true).stream()
@@ -144,12 +142,11 @@ public class CalendarioTorneoService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void generarCruces(long usuarioId, long torneoId) {
         var fase = faseParaModificar(usuarioId, torneoId);
-        if (fase.getTemporada().getTorneo().getEstado() != EstadoTorneo.CONFIGURANDO_CALENDARIO
-                || fase.getEstado() != EstadoFase.EN_PREPARACION || !jornadaRepository.listarDeFase(fase.getId()).isEmpty()) {
+        if (!calendarioPendiente(fase) || !jornadaRepository.listarDeFase(fase.getId()).isEmpty()) {
             throw new CambioNoPermitido("Los cruces se generan una sola vez durante la preparación de la fase.");
         }
 
-        var grupos = unidadFaseRepository.listarGrupos(fase.getId());
+        var grupos = unidadFaseRepository.listarDeFase(fase.getId());
         var jornadas = new ArrayList<Jornada>();
         var partidos = new ArrayList<Partido>();
         for (var grupo : grupos) {
@@ -195,8 +192,8 @@ public class CalendarioTorneoService {
         var fase = faseParaModificar(usuarioId, torneoId);
         var temporada = fase.getTemporada();
         var torneo = temporada.getTorneo();
-        if (torneo.getEstado() != EstadoTorneo.CONFIGURANDO_CALENDARIO || fase.getEstado() != EstadoFase.EN_PREPARACION) {
-            throw new CambioNoPermitido("El calendario inicial ya no está en configuración.");
+        if (!calendarioPendiente(fase)) {
+            throw new CambioNoPermitido("El calendario de esta fase ya no está en configuración.");
         }
 
         var jornadas = jornadaRepository.listarDeFase(fase.getId());
@@ -207,18 +204,36 @@ public class CalendarioTorneoService {
             throw new CambioNoPermitido("Para confirmar, guarda la fecha de todas las jornadas y programa todos los partidos.");
         }
 
-        var zona = ZoneId.of(torneo.getZonaHoraria());
-        var primeraFecha = jornadas.stream().map(Jornada::getFecha).min(LocalDate::compareTo).orElseThrow();
-        var primerPartido = partidos.stream().map(Partido::getInicioPrevisto).min(Instant::compareTo).orElseThrow();
-        var fechaPrimerPartido = primerPartido.atZone(zona).toLocalDate();
-        var inicioFichas = (fechaPrimerPartido.isBefore(primeraFecha) ? fechaPrimerPartido : primeraFecha)
-                .atStartOfDay(zona).toInstant();
-        var ahora = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        fase.setAbiertaEn(ahora);
-        fase.setCierreFichasEn(inicioFichas.isAfter(ahora) ? inicioFichas : null);
-        fase.setEstado(EstadoFase.ABIERTA);
+        var primeraFecha = jornadas.stream().filter(jornada -> jornada.getNumero() == 1)
+                .map(Jornada::getFecha).findFirst()
+                .orElseThrow(() -> new CambioNoPermitido("Configura la fecha de la primera jornada."));
+        programarInicioFase(fase, primeraFecha, ZoneId.of(torneo.getZonaHoraria()));
         temporada.setEstado(EstadoTemporada.ACTIVA);
         torneo.setEstado(EstadoTorneo.EN_CURSO);
+    }
+
+    @Scheduled(fixedDelay = 5000)
+    @Transactional
+    public void abrirFasesProgramadas() {
+        var ahora = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        faseRepository.bloquearProgramadas(ahora).forEach(this::abrirSiCorresponde);
+    }
+
+    private boolean calendarioPendiente(Fase fase) {
+        return fase.getEstado() == EstadoFase.EN_PREPARACION && fase.getCierreFichasEn() == null;
+    }
+
+    private void programarInicioFase(Fase fase, LocalDate primeraFecha, ZoneId zona) {
+        fase.setCierreFichasEn(primeraFecha.atStartOfDay(zona).toInstant());
+        abrirSiCorresponde(fase);
+    }
+
+    private void abrirSiCorresponde(Fase fase) {
+        var inicio = fase.getCierreFichasEn();
+        if (fase.getEstado() == EstadoFase.EN_PREPARACION && inicio != null && !inicio.isAfter(Instant.now())) {
+            fase.setAbiertaEn(inicio);
+            fase.setEstado(EstadoFase.ABIERTA);
+        }
     }
 
     private Partido crearPartido(Fase fase, UnidadFase grupo, Jornada jornada, long localId, long visitanteId) {
@@ -249,6 +264,10 @@ public class CalendarioTorneoService {
             throw new CambioNoPermitido("No se pudo actualizar la jornada. " + error.getMessage(), error);
         }
         jornada.setFecha(fecha);
+        if (jornada.getNumero() == 1 && fase.getEstado() == EstadoFase.EN_PREPARACION
+                && fase.getCierreFichasEn() != null) {
+            programarInicioFase(fase, fecha, zona);
+        }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -256,7 +275,7 @@ public class CalendarioTorneoService {
         var fase = faseParaModificar(usuarioId, torneoId);
         var partido = partidoRepository.findById(partidoId)
                 .filter(registro -> registro.getFaseId().equals(fase.getId()))
-                .orElseThrow(() -> new CambioNoPermitido("El partido no pertenece a la primera fase de este torneo."));
+                .orElseThrow(() -> new CambioNoPermitido("El partido no pertenece a la fase seleccionada."));
         var jornada = jornadaDeFase(partido.getJornadaId(), fase);
         if (jornada.getFecha() == null || formulario.fecha() == null || formulario.hora() == null || formulario.campoId() == null) {
             throw new CambioNoPermitido("Configura la fecha de la jornada e indica fecha, hora y campo para el partido.");
@@ -310,16 +329,18 @@ public class CalendarioTorneoService {
     private Jornada jornadaDeFase(long jornadaId, Fase fase) {
         return jornadaRepository.findById(jornadaId)
                 .filter(jornada -> jornada.getFaseId().equals(fase.getId()))
-                .orElseThrow(() -> new CambioNoPermitido("La jornada no pertenece a la primera fase de este torneo."));
+                .orElseThrow(() -> new CambioNoPermitido("La jornada no pertenece a la fase seleccionada."));
     }
 
     private Fase faseParaModificar(long usuarioId, long torneoId) {
         accesoService.accesoTorneo(usuarioId, torneoId, Rol.ORGANIZADOR);
         torneoRepository.bloquear(torneoId);
-        var fase = buscarFaseInicial(torneoId);
+        var fase = faseRepository.bloquearParaOrganizacion(torneoId)
+                .orElseThrow(() -> new CambioNoPermitido("El torneo todavía no tiene una fase configurada."));
         comprobarCalendarioDisponible(fase);
+        abrirSiCorresponde(fase);
         if (fase.getEstado() == EstadoFase.CERRADA) {
-            throw new CambioNoPermitido("La primera fase ya está cerrada.");
+            throw new CambioNoPermitido("La fase ya está cerrada.");
         }
         return fase;
     }
@@ -330,12 +351,6 @@ public class CalendarioTorneoService {
             throw new CambioNoPermitido("Genera los grupos antes de configurar el calendario.");
         }
         return estado;
-    }
-
-    private Fase buscarFaseInicial(long torneoId) {
-        return temporadaRepository.buscarPrimeraDeTorneo(torneoId)
-                .flatMap(temporada -> faseRepository.buscarPrimeraDeTemporada(temporada.getId()))
-                .orElseThrow(() -> new CambioNoPermitido("El torneo todavía no tiene una primera fase."));
     }
 
     @Value
@@ -361,7 +376,7 @@ public class CalendarioTorneoService {
 
     @Value
     public static class GrupoVista {
-        String letra;
+        String nombre;
         List<PartidoVista> partidos;
         List<String> descansos;
     }
@@ -388,7 +403,7 @@ public class CalendarioTorneoService {
     @Value
     private static class Grupo {
         Long id;
-        String letra;
+        String nombre;
         List<Long> equipos;
         int plazas;
     }

@@ -44,4 +44,11 @@ public class UnidadFase {
     @CollectionTable(name = "plaza_fase", joinColumns = @JoinColumn(name = "unidad_id"))
     @MapKeyColumn(name = "numero")
     private Map<Integer, PlazaFase> plazas = new LinkedHashMap<>();
+
+    public String getNombreCompeticion() {
+        if (grupo != null) {
+            return "Grupo " + grupo;
+        }
+        return division == null ? "Equipos" : division.getNombre();
+    }
 }

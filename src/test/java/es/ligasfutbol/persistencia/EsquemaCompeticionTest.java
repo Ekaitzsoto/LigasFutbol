@@ -14,6 +14,9 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import es.ligasfutbol.entities.Torneo;
+import es.ligasfutbol.enums.EstadoFase;
+import es.ligasfutbol.repositories.FaseRepository;
+import es.ligasfutbol.services.CalendarioTorneoService;
 import es.ligasfutbol.services.DetalleTorneoService;
 import es.ligasfutbol.services.PartidoService;
 import es.ligasfutbol.services.TorneoService;
@@ -39,6 +42,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,6 +69,12 @@ class EsquemaCompeticionTest {
 
     @Autowired
     private PartidoService partidoService;
+
+    @Autowired
+    private CalendarioTorneoService calendarioTorneoService;
+
+    @Autowired
+    private FaseRepository faseRepository;
 
     @Autowired
     private DetalleTorneoService detalleTorneoService;
@@ -270,6 +280,75 @@ class EsquemaCompeticionTest {
                 insert into temporada (torneo_id, numero, nombre, estado, minutos_reserva, maximo_fichas)
                 values (1, 3, 'Nueva', 'EN_PREPARACION', 55, 20)
                 """);
+    }
+
+    @Test
+    void confirmaElCalendarioYAbreLaFaseAMedianocheDeLaPrimeraJornada() {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            var zona = ZoneId.of("Europe/Madrid");
+            var fechaPrimera = LocalDate.now(zona).plusDays(5);
+            var medianoche = fechaPrimera.atStartOfDay(zona).toInstant();
+            jdbcClient.sql("update torneo set estado = 'CONFIGURANDO_CALENDARIO' where id = 1").update();
+            jdbcClient.sql("update temporada set numero = 3 where id = 10").update();
+            jdbcClient.sql("update temporada set numero = 1, estado = 'EN_PREPARACION' where id = 11").update();
+            jdbcClient.sql("update fase set estado = 'EN_PREPARACION' where id = 101").update();
+            jdbcClient.sql("update jornada set fecha = :fecha where id = 301").param("fecha", fechaPrimera).update();
+            jdbcClient.sql("""
+                    update partido set campo_id = 1, inicio_previsto = :inicio, fin_reserva = :fin where fase_id = 101
+                    """).param("inicio", OffsetDateTime.parse("2026-11-01T10:00:00Z"))
+                    .param("fin", OffsetDateTime.parse("2026-11-01T10:55:00Z")).update();
+
+            calendarioTorneoService.confirmarCalendario(1, 1);
+            faseRepository.flush();
+            assertEquals("EN_CURSO", jdbcClient.sql("select estado from torneo where id = 1").query(String.class).single());
+            assertEquals("ACTIVA", jdbcClient.sql("select estado from temporada where id = 11").query(String.class).single());
+            assertEquals(1, jdbcClient.sql("""
+                    select count(*) from fase where id = 101 and estado = 'EN_PREPARACION' and abierta_en is null
+                        and cierre_fichas_en = :inicio
+                    """).param("inicio", fechaPrimera.atStartOfDay(zona).toOffsetDateTime()).query(Integer.class).single());
+
+            assertTrue(faseRepository.bloquearProgramadas(medianoche.minusSeconds(1)).isEmpty());
+            assertEquals("EN_PREPARACION", jdbcClient.sql("select estado from fase where id = 101").query(String.class).single());
+            assertEquals(List.of(101L), faseRepository.bloquearProgramadas(medianoche).stream()
+                    .map(fase -> fase.getId()).toList());
+        });
+    }
+
+    @Test
+    void gestionaYAbreLaSegundaFaseSoloCuandoLaAnteriorEstaCerrada() {
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            jdbcClient.sql("update torneo set estado = 'EN_CURSO' where id = 1").update();
+            var zona = ZoneId.of("Europe/Madrid");
+            var fechaPrimera = LocalDate.now(zona).plusDays(5);
+            var medianoche = fechaPrimera.atStartOfDay(zona).toOffsetDateTime();
+            jdbcClient.sql("update fase set cierre_fichas_en = :inicio where id = 102").param("inicio", medianoche).update();
+            assertEquals(101L, faseRepository.buscarParaOrganizacion(1).orElseThrow().getId());
+            assertTrue(faseRepository.bloquearProgramadas(medianoche.toInstant()).isEmpty());
+
+            var faseAnterior = faseRepository.getReferenceById(101L);
+            faseAnterior.setEstado(EstadoFase.CERRADA);
+            jdbcClient.sql("update fase set cierre_fichas_en = null where id = 102").update();
+            jdbcClient.sql("update jornada set fecha = :fecha where id = 305").param("fecha", fechaPrimera).update();
+            jdbcClient.sql("""
+                    update partido set campo_id = 1, inicio_previsto = :inicio, fin_reserva = :fin where id = 404
+                    """).param("inicio", medianoche.plusHours(10)).param("fin", medianoche.plusHours(11)).update();
+            faseRepository.flush();
+
+            assertTrue(calendarioTorneoService.consultar(1, 1).isAdmiteConfirmar());
+            calendarioTorneoService.confirmarCalendario(1, 1);
+            var fase = faseRepository.buscarParaOrganizacion(1).orElseThrow();
+            assertEquals(102L, fase.getId());
+            assertEquals(medianoche.toInstant(), fase.getCierreFichasEn());
+            assertFalse(calendarioTorneoService.consultar(1, 1).isAdmiteConfirmar());
+            fase.setCierreFichasEn(fechaPrimera.minusDays(6).atStartOfDay(zona).toInstant());
+            calendarioTorneoService.abrirFasesProgramadas();
+            faseRepository.flush();
+            assertEquals(1, jdbcClient.sql("""
+                    select count(*) from fase where id = 102 and estado = 'ABIERTA' and abierta_en = cierre_fichas_en
+                    """).query(Integer.class).single());
+        });
     }
 
     @Test

@@ -45,7 +45,7 @@
 
                     <c:forEach var="grupo" items="${jornada.grupos}">
                         <div class="mt-5 border-top pt-4">
-                            <h3 class="h5 mb-3">Grupo <c:out value="${grupo.letra}"/></h3>
+                            <h3 class="h5 mb-3"><c:out value="${grupo.nombre}"/></h3>
                             <c:forEach var="partido" items="${grupo.partidos}">
                                 <article id="partido-${partido.id}" class="card bg-1 mb-4 p-4">
                                     <h4 class="h6 text-break"><c:out value="${partido.local}"/> – <c:out value="${partido.visitante}"/></h4>
@@ -147,6 +147,6 @@
     <form action="<c:url value='${rutaCalendario}/confirmar'/>" method="post" class="mt-5">
         <input type="hidden" name="<c:out value='${_csrf.parameterName}'/>" value="<c:out value='${_csrf.token}'/>">
         <p>Guarda la fecha de cada jornada y programa todos los partidos antes de confirmar.</p>
-        <button type="submit" class="${accion}">Confirmar calendario y poner el torneo en curso</button>
+        <button type="submit" class="${accion}">Confirmar calendario de la fase</button>
     </form>
 </c:if>

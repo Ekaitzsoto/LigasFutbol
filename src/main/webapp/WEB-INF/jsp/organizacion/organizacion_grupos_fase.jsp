@@ -7,7 +7,7 @@
                     <c:forEach var="grupo" items="${panel.grupos}">
                         <div class="col-12 sm:col-6 lg:col-4">
                             <div class="card h-100 overflow-hidden">
-                                <h3 class="h5 mb-0 px-4 py-3 bg-1">Grupo <c:out value="${grupo.letra}"/></h3>
+                                <h3 class="h5 mb-0 px-4 py-3 bg-1"><c:out value="${grupo.nombre}"/></h3>
                                 <ul class="list-group list-group-flush">
                                     <c:forEach var="equipo" items="${grupo.equipos}">
                                         <li class="list-group-item text-break"><c:out value="${equipo}"/></li>

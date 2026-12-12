@@ -8,9 +8,22 @@
         <jsp:param name="breadcrumb" value="${panel.acceso.ruta}|Organización"/>
     </jsp:include>
 
-    <h1 class="fw-bold text-break"><c:out value="${panel.acceso.ambito}"/></h1>
+    <h1 class="fw-bold text-break">
+        <c:out value="${panel.acceso.ambito}"/>
+        <span class="badge badge-subtle ${panel.estado eq 'EN_CURSO' ? 'theme-success' : 'theme-secondary'}">
+            <c:out value="${panel.estado.etiqueta}"/>
+        </span>
+    </h1>
     <c:if test="${not empty panel.temporada}">
-        <p class="mt-2 fg-2"><c:out value="${panel.temporada}"/> · Fase 1</p>
+        <p class="mt-2 fg-2">
+            <c:out value="${panel.temporada}"/>
+            <c:if test="${not empty panel.estadoFase}">
+                · Fase <c:out value="${panel.numeroFase}"/>
+                <span class="badge badge-subtle ${panel.estadoFase eq 'ABIERTA' ? 'theme-success' : 'theme-secondary'}">
+                    <c:out value="${panel.estadoFase.etiqueta}"/>
+                </span>
+            </c:if>
+        </p>
     </c:if>
 
     <c:if test="${not empty confirmacion}">
@@ -82,7 +95,7 @@
             <c:if test="${panel.estado eq 'EN_CURSO'}">
                 <fieldset class="border rounded p-4 mt-5">
                     <legend class="float-none w-auto px-2 fw-semibold">Torneo en curso</legend>
-                    <p class="mb-0">La configuración inicial está completa. Puedes consultar el calendario y gestionar los árbitros desde sus pestañas.</p>
+                    <p class="mb-0">Puedes gestionar los cruces, el calendario y los árbitros desde sus pestañas.</p>
                 </fieldset>
             </c:if>
         </div>
