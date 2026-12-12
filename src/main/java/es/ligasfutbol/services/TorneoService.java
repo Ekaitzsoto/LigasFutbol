@@ -108,11 +108,17 @@ public class TorneoService {
             errores.rejectValue("desempates", "torneo.desempates", "Selecciona cada criterio una sola vez.");
         }
         var divisiones = formulario.getDivisiones();
-        for (int indice = 0; indice < divisiones.size(); indice++) {
-            int fronteras = (indice > 0 ? 1 : 0) + (indice < divisiones.size() - 1 ? 1 : 0);
-            if ((long) fronteras * formulario.getPlazasIntercambio() > divisiones.get(indice).getCupo()) {
-                errores.rejectValue("divisiones[" + indice + "].cupo", "torneo.plazas",
-                        "El cupo debe cubrir todas las plazas de ascenso y descenso de esta división.");
+        if (divisiones.size() > 1) {
+            int ultima = divisiones.size() - 1;
+            int maximo = Math.min(divisiones.getFirst().getCupo(), divisiones.getLast().getCupo());
+            for (int indice = 1; indice < ultima; indice++) {
+                maximo = Math.min(maximo, divisiones.get(indice).getCupo() / 2);
+            }
+            if (formulario.getPlazasIntercambio() > maximo) {
+                String mensaje = maximo == 0
+                        ? "Cada división intermedia necesita un cupo de al menos dos equipos."
+                        : "Puedes indicar como máximo " + maximo + " plazas de ascenso y descenso por cruce entre divisiones.";
+                errores.rejectValue("plazasIntercambio", "torneo.plazas", mensaje);
             }
         }
     }

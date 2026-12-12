@@ -35,7 +35,7 @@ public class CrearTorneoForm {
     @NotNull @Min(1) @Max(99)
     private Integer maximoFichas;
 
-    @NotNull @Min(0)
+    @NotNull @Min(value = 1, message = "Indica al menos una plaza de ascenso y descenso.")
     private Integer plazasIntercambio = 3;
 
     @NotEmpty @Valid

@@ -52,7 +52,9 @@
             <div class="row g-4">
                 <label class="col-12 sm:col-6">
                     <span class="form-label">Plazas de ascenso y descenso entre divisiones</span>
-                    <form:input path="plazasIntercambio" type="number" min="0" required="required" cssClass="${estiloControl}"/>
+                    <form:input path="plazasIntercambio" type="number" min="1" required="required"
+                                aria-describedby="limite-plazas-intercambio" cssClass="${estiloControl}"/>
+                    <span id="limite-plazas-intercambio" class="small fg-2" aria-live="polite"></span>
                 </label>
             </div>
 
@@ -149,6 +151,29 @@
 
 <script>
     const formularioTorneo = document.getElementById('formulario-torneo');
+    const listaDivisiones = formularioTorneo.querySelector('[data-lista="divisiones"]');
+    const plazasIntercambio = formularioTorneo.elements.namedItem('plazasIntercambio');
+    const limitePlazasIntercambio = document.getElementById('limite-plazas-intercambio');
+
+    function actualizarLimitePlazas() {
+        const cupos = Array.from(listaDivisiones.querySelectorAll('input[name$=".cupo"]'));
+        if (cupos.length < 2 || cupos.some(cupo => !cupo.validity.valid)) {
+            plazasIntercambio.removeAttribute('max');
+            limitePlazasIntercambio.textContent = '';
+            return;
+        }
+
+        const limites = cupos.map((cupo, indice) => {
+            return indice === 0 || indice === cupos.length - 1
+                ? cupo.valueAsNumber
+                : Math.floor(cupo.valueAsNumber / 2);
+        });
+        const maximo = Math.min(...limites);
+        plazasIntercambio.max = maximo;
+        limitePlazasIntercambio.textContent = maximo === 0
+            ? 'Cada división intermedia necesita un cupo de al menos dos equipos.'
+            : 'Máximo según los cupos: ' + maximo + '.';
+    }
 
     function actualizarFilas(lista) {
         const filas = lista.querySelectorAll('[data-fila]');
@@ -158,9 +183,17 @@
             });
             fila.querySelector('[data-quitar]').disabled = filas.length === 1;
         });
+        if (lista === listaDivisiones) {
+            actualizarLimitePlazas();
+        }
     }
 
     formularioTorneo.querySelectorAll('[data-lista]').forEach(actualizarFilas);
+    listaDivisiones.addEventListener('input', evento => {
+        if (evento.target.matches('input[name$=".cupo"]')) {
+            actualizarLimitePlazas();
+        }
+    });
     formularioTorneo.addEventListener('click', evento => {
         const anadir = evento.target.closest('[data-anadir]');
         if (anadir) {
