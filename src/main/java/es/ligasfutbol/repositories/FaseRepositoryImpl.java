@@ -68,6 +68,21 @@ public class FaseRepositoryImpl extends JpaRepositoryDelegado<Fase, Long> implem
     }
 
     @Override
+    public Optional<Fase> buscarUltimaDeTorneo(long torneoId, boolean bloquear) {
+        return entityManager().createQuery("""
+                select f from Fase f join f.temporada t
+                where t.torneo.id = :torneoId and t.numero = (
+                    select max(ultima.numero) from Temporada ultima where ultima.torneo.id = :torneoId
+                )
+                order by f.numero desc
+                """, Fase.class)
+                .setParameter("torneoId", torneoId)
+                .setLockMode(bloquear ? LockModeType.PESSIMISTIC_WRITE : LockModeType.NONE)
+                .setMaxResults(1)
+                .getResultList().stream().findFirst();
+    }
+
+    @Override
     public List<Fase> bloquearProgramadas(Instant ahora) {
         return entityManager().createQuery("""
                 select f from Fase f

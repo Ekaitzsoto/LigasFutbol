@@ -20,5 +20,11 @@ public interface PartidoRepository extends JpaRepository<Partido, Long> {
 
     List<Partido> listarDeJornada(long jornadaId);
 
+    List<PartidoEquipo> listarDelEquipo(long equipoId);
+
+    record PartidoEquipo(Partido partido, String local, String visitante, String campo, Integer golesLocal,
+                        Integer golesVisitante) {
+    }
+
     List<Partido> listarDeFase(long faseId);
 }

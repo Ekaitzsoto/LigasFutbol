@@ -64,6 +64,20 @@ public class PartidoRepositoryImpl extends JpaRepositoryDelegado<Partido, Long> 
     }
 
     @Override
+    public List<PartidoEquipo> listarDelEquipo(long equipoId) {
+        return entityManager().createQuery("""
+                select p, local.nombre, visitante.nombre, campo.nombre, a.golesLocal, a.golesVisitante
+                from Partido p join Equipo local on local.id = p.localId
+                    join Equipo visitante on visitante.id = p.visitanteId
+                    left join Campo campo on campo.id = p.campoId
+                    left join Acta a on a.partidoId = p.id
+                where p.localId = :equipoId or p.visitanteId = :equipoId
+                """, PartidoEquipo.class)
+                .setParameter("equipoId", equipoId)
+                .getResultList();
+    }
+
+    @Override
     public List<Partido> listarDeFase(long faseId) {
         return entityManager().createQuery(
                 "select p from Partido p where p.faseId = :id order by p.unidadId, p.id",

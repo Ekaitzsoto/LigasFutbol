@@ -34,11 +34,6 @@ class AccesoController extends BaseController{
         return vistaPrivada(accesoService.accesoTorneo(cuenta.getId(), torneoId, Rol.ARBITRO), modelo);
     }
 
-    @GetMapping("/equipos/{equipoId}")
-    String equipo(@AuthenticationPrincipal UserDetails cuenta, @PathVariable long equipoId, Model modelo) {
-        return vistaPrivada(accesoService.accesoEquipo(cuenta.getId(), equipoId), modelo);
-    }
-
     private String vistaPrivada(AccesoService.Acceso acceso, Model modelo) {
         modelo.addAttribute("acceso", acceso);
         return "area_privada";

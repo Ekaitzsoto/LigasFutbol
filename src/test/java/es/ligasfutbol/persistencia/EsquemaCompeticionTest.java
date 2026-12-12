@@ -18,6 +18,7 @@ import es.ligasfutbol.enums.EstadoFase;
 import es.ligasfutbol.repositories.FaseRepository;
 import es.ligasfutbol.services.CalendarioTorneoService;
 import es.ligasfutbol.services.DetalleTorneoService;
+import es.ligasfutbol.services.EquipoService;
 import es.ligasfutbol.services.PartidoService;
 import es.ligasfutbol.services.TorneoService;
 import org.junit.jupiter.api.AfterEach;
@@ -78,6 +79,9 @@ class EsquemaCompeticionTest {
 
     @Autowired
     private DetalleTorneoService detalleTorneoService;
+
+    @Autowired
+    private EquipoService equipoService;
 
     @Autowired
     private TorneoService torneoService;
@@ -224,6 +228,63 @@ class EsquemaCompeticionTest {
         } finally {
             jdbcClient.sql("insert into representante_equipo (equipo_id, usuario_id) values (10, 3)").update();
         }
+    }
+
+    @Test
+    void editaLaPlantillaDeLaUltimaFaseAntesDeAsignarGrupos() throws Exception {
+        var sesion = iniciarSesion("responsable@example.test");
+        var peticion = mockMvc.perform(get("/equipos/10").session(sesion)).andReturn().getRequest();
+        var token = (CsrfToken) peticion.getAttribute(CsrfToken.class.getName());
+
+        new TransactionTemplate(platformTransactionManager).executeWithoutResult(transaccion -> {
+            transaccion.setRollbackOnly();
+            jdbcClient.sql("insert into fase (id, temporada_id, numero, estado) values (103, 11, 3, 'EN_PREPARACION')")
+                    .update();
+            jdbcClient.sql("update temporada set maximo_fichas = 2 where id = 11").update();
+
+            var panel = equipoService.consultar(3, 10);
+            assertEquals(103L, panel.getFaseId());
+            assertTrue(panel.isEditable());
+            assertEquals(List.of("Bea"), panel.getFichas().stream().map(EquipoService.Ficha::getNombre).toList());
+            try {
+                mockMvc.perform(post("/equipos/10/fichas").session(sesion)
+                                .param(token.getParameterName(), token.getToken())
+                                .param("faseId", "103").param("dni", "12345678Z").param("nombre", "Eva")
+                                .param("primerApellido", "López").param("segundoApellido", "Gil")
+                                .param("fechaNacimiento", "2000-03-15").param("dorsal", "8"))
+                        .andExpect(redirectedUrl("/equipos/10?vista=fichas"));
+                var plantilla = equipoService.consultar(3, 10);
+                long evaId = plantilla.getFichas().getLast().getJugadorId();
+                assertEquals(1, jdbcClient.sql("""
+                        select count(*) from jugador where id = :id and dni = '12345678Z' and nombre = 'Eva'
+                            and primer_apellido = 'López' and segundo_apellido = 'Gil'
+                            and fecha_nacimiento = date '2000-03-15'
+                        """).param("id", evaId).query(Integer.class).single());
+                assertEquals(List.of("Bea", "Eva López Gil"),
+                        plantilla.getFichas().stream().map(EquipoService.Ficha::getNombre).toList());
+                mockMvc.perform(post("/equipos/10/fichas").session(sesion)
+                                .param(token.getParameterName(), token.getToken())
+                                .param("faseId", "103").param("jugadorId", Long.toString(evaId)).param("dorsal", "9"))
+                        .andExpect(redirectedUrl("/equipos/10?vista=fichas"));
+                assertEquals(9, equipoService.consultar(3, 10).getFichas().getLast().getDorsal());
+                mockMvc.perform(post("/equipos/10/capitan").session(sesion)
+                                .param(token.getParameterName(), token.getToken())
+                                .param("faseId", "103").param("jugadorId", Long.toString(evaId)))
+                        .andExpect(redirectedUrl("/equipos/10?vista=capitan"));
+                assertEquals(evaId, equipoService.consultar(3, 10).getCapitanId());
+                mockMvc.perform(post("/equipos/10/fichas/{jugadorId}/eliminar", evaId).session(sesion)
+                                .param(token.getParameterName(), token.getToken()).param("faseId", "103"))
+                        .andExpect(redirectedUrl("/equipos/10?vista=fichas"));
+                assertEquals(1, equipoService.consultar(3, 10).getFichas().size());
+                assertEquals(null, equipoService.consultar(3, 10).getCapitanId());
+                mockMvc.perform(post("/equipos/20/fichas").session(sesion)
+                                .param(token.getParameterName(), token.getToken())
+                                .param("faseId", "103").param("nombre", "Otro Jugador").param("dorsal", "8"))
+                        .andExpect(status().isForbidden());
+            } catch (Exception error) {
+                throw new AssertionError(error);
+            }
+        });
     }
 
     @Test

@@ -19,5 +19,7 @@ public interface FaseRepository extends JpaRepository<Fase, Long> {
 
     Optional<Fase> bloquearParaOrganizacion(long torneoId);
 
+    Optional<Fase> buscarUltimaDeTorneo(long torneoId, boolean bloquear);
+
     List<Fase> bloquearProgramadas(Instant ahora);
 }

@@ -24,6 +24,10 @@ class SecurityConfig {
             "/WEB-INF/jsp/organizacion/organizacion_grupos_fase.jsp",
             "/WEB-INF/jsp/organizacion/organizacion_arbitros.jsp",
             "/WEB-INF/jsp/organizacion/organizacion_calendario_fase.jsp",
+            "/WEB-INF/jsp/equipo/equipo_partidos.jsp",
+            "/WEB-INF/jsp/equipo/equipo_fichas.jsp",
+            "/WEB-INF/jsp/equipo/equipo_capitan.jsp",
+            "/WEB-INF/jsp/equipo/equipo_campos_formulario.jsp",
             "/WEB-INF/jsp/torneo/torneo_clasificacion.jsp",
             "/WEB-INF/jsp/torneo/torneo_jornadas.jsp");
 
@@ -61,6 +65,8 @@ class SecurityConfig {
                         "/organizacion/*/calendario/partidos/*").hasAuthority(Rol.ORGANIZADOR.autoridad())
                 .requestMatchers(HttpMethod.GET, "/arbitraje/*").hasAuthority(Rol.ARBITRO.autoridad())
                 .requestMatchers(HttpMethod.GET, "/equipos/*").hasAuthority(Rol.RESPONSABLE.autoridad())
+                .requestMatchers(HttpMethod.POST, "/equipos/*/fichas", "/equipos/*/fichas/*/eliminar",
+                        "/equipos/*/capitan").hasAuthority(Rol.RESPONSABLE.autoridad())
                 .requestMatchers("/organizacion/**", "/arbitraje/**", "/equipos/**",
                         "/mi-area/**", "/torneo/**", "/WEB-INF/**", "/META-INF/**").denyAll()
                 .requestMatchers(HttpMethod.GET, "/**").permitAll()

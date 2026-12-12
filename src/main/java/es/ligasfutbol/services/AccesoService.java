@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import es.ligasfutbol.entities.Equipo;
 import es.ligasfutbol.entities.Usuario;
 import es.ligasfutbol.enums.Rol;
 import es.ligasfutbol.repositories.UsuarioRepository;
@@ -47,16 +48,13 @@ public class AccesoService {
                 .orElseThrow(() -> new AccessDeniedException("No tienes acceso a este torneo"));
     }
 
-    public Acceso accesoEquipo(long usuarioId, long equipoId) {
+    Equipo equipoDelResponsable(long usuarioId, long equipoId) {
         var usuario = cuentaActiva(usuarioId);
         return usuario.getRepresentaciones().stream()
                 .filter(representacion -> representacion.getEquipoId() == equipoId)
-                .filter(representacion -> tieneRolResponsable(usuario, representacion.getEquipo().getTorneo().getId()))
+                .map(representacion -> representacion.getEquipo())
+                .filter(equipo -> tieneRolResponsable(usuario, equipo.getTorneo().getId()))
                 .findFirst()
-                .map(representacion -> {
-                    var equipo = representacion.getEquipo();
-                    return Acceso.equipo(equipoId, equipo.getNombre(), equipo.getTorneo().getNombre());
-                })
                 .orElseThrow(() -> new AccessDeniedException("No tienes acceso a este equipo"));
     }
 

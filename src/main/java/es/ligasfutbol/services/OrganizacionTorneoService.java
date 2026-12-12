@@ -71,6 +71,9 @@ public class OrganizacionTorneoService {
     private UnidadFaseRepository unidadFaseRepository;
 
     @Autowired
+    private EquipoService equipoService;
+
+    @Autowired
     private UsuarioRepository usuarioRepository;
 
     @Autowired
@@ -243,6 +246,7 @@ public class OrganizacionTorneoService {
                 .orElseThrow(() -> new CambioNoPermitido("El equipo no está inscrito en esta temporada."));
 
         try {
+            equipoService.eliminarPlantillaDeInscripcion(fase, equipoId);
             representanteEquipoRepository.findById(equipoId)
                     .ifPresent(this::eliminarRepresentacion);
             inscripcionTemporadaRepository.delete(inscripcion);

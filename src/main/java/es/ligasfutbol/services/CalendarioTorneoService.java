@@ -56,6 +56,9 @@ public class CalendarioTorneoService {
     private UnidadFaseRepository unidadFaseRepository;
 
     @Autowired
+    private EquipoService equipoService;
+
+    @Autowired
     private JornadaRepository jornadaRepository;
 
     @Autowired
@@ -231,6 +234,14 @@ public class CalendarioTorneoService {
     private void abrirSiCorresponde(Fase fase) {
         var inicio = fase.getCierreFichasEn();
         if (fase.getEstado() == EstadoFase.EN_PREPARACION && inicio != null && !inicio.isAfter(Instant.now())) {
+            if (fase.getNumero() > 1 || fase.getTemporada().getNumero() > 1) {
+                unidadFaseRepository.listarDeFase(fase.getId()).forEach(unidad ->
+                        unidad.getPlazas().values().forEach(plaza -> {
+                            if (plaza.getEquipo() != null) {
+                                equipoService.copiarPlantillaSiExiste(fase, plaza.getEquipo().getId());
+                            }
+                        }));
+            }
             fase.setAbiertaEn(inicio);
             fase.setEstado(EstadoFase.ABIERTA);
         }

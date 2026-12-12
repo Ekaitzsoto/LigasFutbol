@@ -29,9 +29,9 @@ insert into plaza_fase (unidad_id, numero, fase_id, temporada_id, equipo_id, tip
     (202, 1, 102, 11, 10, 'EQUIPO'), (202, 2, 102, 11, 40, 'EQUIPO'),
     (202, 3, 102, 11, 50, 'EQUIPO');
 
-insert into jugador (id, nombre) values (1, 'Ana'), (2, 'Bea'), (3, 'Carlos'), (4, 'Diego');
-insert into plantilla_fase (fase_id, equipo_id) values
-    (101, 10), (101, 20), (101, 30), (101, 40), (102, 10), (102, 40);
+insert into jugador (nombre) values ('Ana'), ('Bea'), ('Carlos'), ('Diego');
+insert into plantilla_fase (fase_id, equipo_id, temporada_id) values
+    (101, 10, 11), (101, 20, 11), (101, 30, 11), (101, 40, 11), (102, 10, 11), (102, 40, 11);
 insert into ficha_plantilla (fase_id, jugador_id, equipo_id, dorsal) values
     (101, 1, 10, 1), (101, 2, 10, 2), (101, 3, 20, 3), (101, 4, 30, 4),
     (102, 1, 40, 1), (102, 2, 10, 2);
